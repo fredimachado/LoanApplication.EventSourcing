@@ -4,19 +4,19 @@ var eventstore = builder.AddKurrentDB("eventstore", 32113)
     .WithLifetime(ContainerLifetime.Persistent)
     .WithEnvironment("EVENTSTORE_ENABLE_ATOM_PUB_OVER_HTTP", "true"); // https://github.com/EventStore/EventStore/issues/2640
 
-builder.AddProject<Projects.LoanApplication_EventSourcing_AutomatedApplicants>("automated-applicants")
+builder.AddDotnetProject("automated-applicants", "../LoanApplication.EventSourcing.AutomatedApplicants")
     .WithReference(eventstore)
     .WaitFor(eventstore);
 
-builder.AddProject<Projects.LoanApplication_EventSourcing_CreditCheck>("credit-check")
+builder.AddDotnetProject("credit-check", "../LoanApplication.EventSourcing.CreditCheck")
     .WithReference(eventstore)
     .WaitFor(eventstore);
 
-builder.AddProject<Projects.LoanApplication_EventSourcing_DecisionEngine>("decision-engine")
+builder.AddDotnetProject("decision-engine", "../LoanApplication.EventSourcing.DecisionEngine")
     .WithReference(eventstore)
     .WaitFor(eventstore);
 
-builder.AddProject<Projects.LoanApplication_EventSourcing_Underwriting_WebApp>("underwriting-webapp")
+builder.AddDotnetProject("underwriting-webapp", "../LoanApplication.EventSourcing.Underwriting.WebApp")
     .WithReference(eventstore)
     .WaitFor(eventstore);
 

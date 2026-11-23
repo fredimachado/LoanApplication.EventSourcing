@@ -1,0 +1,8 @@
+{
+  "appHost": {
+    "path": "src/LoanApplication.EventSourcing.AppHost/LoanApplication.EventSourcing.AppHost.csproj"
+  },
+  "sdk": {
+    "version": "17.0.0"
+  }
+}
