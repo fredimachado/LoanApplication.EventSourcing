@@ -1,7 +1,8 @@
 using KurrentDB.Client;
 using LoanApplication.EventSourcing.DecisionEngine;
+using Microsoft.AspNetCore.Builder;
 
-var builder = Host.CreateApplicationBuilder(args);
+var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
 
@@ -10,5 +11,6 @@ builder.Services.AddSingleton(
     new KurrentDBPersistentSubscriptionsClient(KurrentDBClientSettings.Create(builder.Configuration.GetConnectionString("eventstore")!)));
 builder.Services.AddHostedService<DecisionEngineService>();
 
-var host = builder.Build();
-host.Run();
+var app = builder.Build();
+app.MapDefaultEndpoints();
+app.Run();

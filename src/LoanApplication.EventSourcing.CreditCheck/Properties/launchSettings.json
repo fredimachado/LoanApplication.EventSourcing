@@ -4,6 +4,7 @@
     "LoanApplication.EventSourcing.CreditCheck": {
       "commandName": "Project",
       "dotnetRunMessages": true,
+      "applicationUrl": "http://localhost:5286",
       "environmentVariables": {
         "DOTNET_ENVIRONMENT": "Development"
       }

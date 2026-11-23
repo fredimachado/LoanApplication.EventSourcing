@@ -32,6 +32,7 @@ app.UseRouting();
 
 app.UseAuthorization();
 
+app.MapDefaultEndpoints();
 app.MapRazorPages();
 app.MapHub<UnderwritingHub>("/underwritingHub");
 

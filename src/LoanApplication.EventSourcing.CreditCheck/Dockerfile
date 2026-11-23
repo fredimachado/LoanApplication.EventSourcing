@@ -14,9 +14,10 @@ COPY ["src/LoanApplication.EventSourcing.CreditCheck/", "src/LoanApplication.Eve
 RUN dotnet publish "src/LoanApplication.EventSourcing.CreditCheck/LoanApplication.EventSourcing.CreditCheck.csproj" \
     -c "$BUILD_CONFIGURATION" -o /app/publish --no-restore -p:UseAppHost=false
 
-# ServiceDefaults references ASP.NET Core even in this worker.
 FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 WORKDIR /app
 USER $APP_UID
+ENV ASPNETCORE_HTTP_PORTS=8080
+EXPOSE 8080
 COPY --from=build /app/publish .
 ENTRYPOINT ["dotnet", "LoanApplication.EventSourcing.CreditCheck.dll"]

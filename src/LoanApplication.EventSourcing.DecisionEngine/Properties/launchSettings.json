@@ -4,6 +4,7 @@
     "LoanApplication.EventSourcing.DecisionEngine": {
       "commandName": "Project",
       "dotnetRunMessages": true,
+      "applicationUrl": "http://localhost:5287",
       "environmentVariables": {
         "DOTNET_ENVIRONMENT": "Development"
       }
