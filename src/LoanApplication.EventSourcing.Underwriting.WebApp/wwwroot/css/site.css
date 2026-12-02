@@ -411,3 +411,145 @@ button, input, textarea { font: inherit; color: inherit; }
   .drawer-head { padding: 16px; }
   .drawer-scroll { padding: 16px 16px 24px; }
 }
+
+/* ---------- How it works (flow page) ---------- */
+
+.flow-views { margin: 0; }
+.flow-views .tab { min-width: 44px; justify-content: center; }
+
+.flow-layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.flow-panel { position: relative; }
+
+.flow-notice {
+  padding: 10px 16px; font-size: 13px; color: var(--review);
+  background: color-mix(in srgb, var(--review) 10%, transparent); border-bottom: 1px solid var(--border);
+}
+
+/* The 3D renderer clears to the same colour (BACKGROUND in flow-3d.js). */
+.flow-stage {
+  position: relative; overflow: hidden;
+  background:
+    radial-gradient(circle, rgb(255 255 255 / 0.045) 1px, transparent 1.5px) 0 0 / 22px 22px,
+    radial-gradient(700px 320px at 35% 50%, rgb(139 156 255 / 0.08), transparent 70%),
+    #0d121b;
+}
+.flow-stage[data-view="3d"] { aspect-ratio: 1000 / 480; min-height: 360px; background: #0d121b; }
+
+/* Node and edge colours by kind; outcomes take their status tone. */
+[data-kind="producer"], [data-kind="store"] { --kind: var(--accent); }
+[data-kind="worker"] { --kind: var(--progress); }
+[data-kind="human"] { --kind: var(--review); }
+[data-kind="outcome"] { --kind: var(--tone, var(--approved)); }
+
+.flow-svg { display: block; width: 100%; height: auto; }
+.flow-svg text { font-family: var(--font-sans); text-anchor: middle; }
+
+.fedge { fill: none; stroke: var(--border-strong); stroke-width: 1.5; transition: stroke 0.3s, stroke-width 0.3s; }
+.fedge-sub { stroke-dasharray: 5 5; }
+.fedge:not([data-active="0"]) { stroke: var(--accent); stroke-width: 2.25; }
+.fedge-arrow { fill: var(--border-strong); }
+.fedge-label { paint-order: stroke; stroke: #0d121b; stroke-width: 5px; stroke-linejoin: round; }
+.fedge-stream { font-family: var(--font-mono); font-size: 12px; fill: var(--accent-strong); }
+.fedge-detail { font-size: 11px; fill: var(--text-faint); }
+
+.fnode-box { fill: var(--surface-2); stroke: color-mix(in srgb, var(--kind) 40%, var(--border)); stroke-width: 1.2; }
+.fnode-accent { fill: var(--kind); }
+.fnode-title { font-size: 15px; font-weight: 600; fill: var(--text); }
+.fnode-sub { font-size: 12px; fill: var(--text-muted); }
+.fnode[data-kind="outcome"] .fnode-box { fill: color-mix(in srgb, var(--kind) 11%, var(--surface)); stroke: color-mix(in srgb, var(--kind) 50%, var(--border)); }
+.fnode[data-kind="outcome"] .fnode-title { fill: var(--kind); }
+.fnode[data-kind="outcome"] .fnode-accent { display: none; }
+
+.fnode-halo { fill: none; stroke: var(--hit, var(--kind)); stroke-width: 2; opacity: 0; }
+.fnode.hit .fnode-halo { animation: node-hit 0.9s var(--ease); }
+@keyframes node-hit {
+  from { opacity: 0.95; stroke-width: 2; }
+  to { opacity: 0; stroke-width: 16; }
+}
+
+.fstore-body { fill: color-mix(in srgb, var(--accent) 9%, var(--surface-2)); stroke: color-mix(in srgb, var(--accent) 45%, var(--border)); stroke-width: 1.2; }
+.fstore-lid { fill: color-mix(in srgb, var(--accent) 20%, var(--surface-3)); stroke: color-mix(in srgb, var(--accent) 45%, var(--border)); stroke-width: 1.2; }
+.fstore-count { font-size: 30px; font-weight: 600; fill: var(--text); font-variant-numeric: tabular-nums; }
+.fstore-stream { font-family: var(--font-mono); font-size: 11px; fill: var(--accent-strong); }
+
+.ftoken { transition: opacity 0.45s; }
+.ftoken.leaving { opacity: 0; }
+.ftoken-dot { fill: var(--token); }
+.ftoken-text { font-size: 10px; font-weight: 700; fill: var(--on-accent); letter-spacing: 0.02em; }
+
+/* 3D: three.js canvas with CSS2DRenderer labels on top; drags go through the labels to OrbitControls. */
+.flow-canvas { display: block; touch-action: none; cursor: grab; }
+.flow-canvas:active { cursor: grabbing; }
+.flow-labels { position: absolute; inset: 0; pointer-events: none; }
+.flabel {
+  display: grid; justify-items: center; padding: 4px 9px; border-radius: var(--radius-sm);
+  font-size: 12px; font-weight: 600; line-height: 1.3; color: var(--text); white-space: nowrap;
+  background: rgb(13 18 27 / 0.72); border: 1px solid color-mix(in srgb, var(--kind, var(--accent)) 45%, transparent);
+}
+.flabel .sub { font-size: 11px; font-weight: 400; color: var(--text-muted); }
+.flabel-store .sub:last-child { font-family: var(--font-mono); color: var(--accent-strong); }
+.flabel-store, .flabel-producer { --kind: var(--accent); }
+.flabel-worker { --kind: var(--progress); }
+.flabel-human { --kind: var(--review); }
+.flabel-outcome { --kind: var(--tone); color: var(--tone); }
+.flabel-worker .sub, .flabel-human .sub { font-family: var(--font-mono); font-size: 10.5px; color: var(--accent-strong); }
+
+.flow-caption {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px;
+  min-height: 58px; padding: 16px 18px; border-top: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.flow-caption strong { color: var(--text); font-weight: 600; }
+.flow-who { display: inline-flex; align-items: center; gap: 7px; font-weight: 500; color: var(--text); }
+.flow-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--token); box-shadow: 0 0 8px var(--token); }
+.flow-type {
+  font-size: 12px; color: var(--accent-strong); padding: 1px 6px; border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.flow-legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px 24px; margin-top: 20px; }
+.flow-legend dt { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 2px; }
+.flow-legend dd { color: var(--text-muted); font-size: 13px; }
+.flow-legend code { color: var(--accent-strong); }
+.swatch { width: 14px; height: 14px; flex: none; border-radius: 4px; background: color-mix(in srgb, var(--kind) 25%, var(--surface-2)); border: 1.5px solid var(--kind); }
+.swatch[data-kind="store"] { border-radius: 50% / 28%; }
+.swatch[data-kind="outcome"] { --tone: var(--approved); }
+.swatch-token { border-radius: 50%; border: 0; background: radial-gradient(circle at 35% 35%, #fff, hsl(190 85% 66%) 45%); box-shadow: 0 0 10px hsl(190 85% 66% / 0.7); }
+.swatch-edge { height: 0; border: 0; border-top: 2px dashed var(--border-strong); border-radius: 0; background: none; }
+
+.flow-log-panel { display: flex; flex-direction: column; max-height: 720px; }
+.flow-log-bar {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  padding: 14px 16px; border-bottom: 1px solid var(--border);
+}
+.flow-log-bar h2 { font-size: 12px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.flow-log-bar span { font-size: 12px; color: var(--text-faint); }
+.flow-log-empty { padding: 32px 16px; text-align: center; color: var(--text-muted); }
+.flow-log { list-style: none; padding: 6px; overflow-y: auto; }
+.flow-log-item { padding: 10px 10px 10px 12px; border-radius: var(--radius-sm); border-left: 2px solid var(--token); animation: log-in 0.5s var(--ease); }
+.flow-log-item + .flow-log-item { margin-top: 2px; }
+.flow-log-item:first-child { background: var(--surface-2); }
+@keyframes log-in { from { opacity: 0; transform: translateY(-4px); } }
+.flow-log-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.flow-log-time { font: 500 11px/1 var(--font-mono); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.flow-log-head .flow-type { margin-left: auto; font-size: 11px; }
+.flow-log-text { margin-top: 4px; font-size: 12.5px; color: var(--text-muted); overflow-wrap: anywhere; }
+
+@media (max-width: 1080px) {
+  .flow-layout { grid-template-columns: minmax(0, 1fr); }
+  .flow-log-panel { max-height: 460px; }
+}
+
+@media (max-width: 640px) {
+  .flow-views .tab { flex: 1; }
+  /* The diagram keeps a readable size and scrolls sideways instead of shrinking its text. */
+  .flow-stage[data-view="2d"] { overflow-x: auto; }
+  .flow-stage[data-view="2d"] .flow-svg { width: 720px; max-width: none; }
+  .flow-stage[data-view="3d"] { aspect-ratio: auto; height: 380px; min-height: 0; }
+  .flow-caption { padding: 12px 14px; }
+}
+
+@media (max-width: 480px) {
+  .brand-name { display: none; }
+  .nav-link { padding: 6px 8px; }
+}
