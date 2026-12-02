@@ -113,7 +113,9 @@ async function playStep(application, event) {
     appended += 1;
     const token = { hue: hueFor(application.id), initials: initials(application.applicantName), appended };
     describe(application, event, route, token);
-    await (await currentRenderer()).play(route, application, token);
+    // A view switch disposes the renderer mid-route; replay the same step (logged and counted once)
+    // on the new renderer before this application's next event may start.
+    while (!(await (await currentRenderer()).play(route, application, token))) { /* interrupted: replay */ }
 }
 
 // ---------- Caption and log ----------

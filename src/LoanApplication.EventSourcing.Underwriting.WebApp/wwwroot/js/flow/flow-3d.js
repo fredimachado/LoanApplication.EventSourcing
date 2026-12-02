@@ -230,8 +230,9 @@ export function create3d(container, { appended }) {
 
     return {
         // token: { hue, initials, appended } — appended is this event's number in the session.
+        // Resolves true when the route completed, false when dispose() interrupted it.
         async play(route, application, token) {
-            if (disposed) return;
+            if (disposed) return false;
             const color = new Color().setHSL(token.hue / 360, 0.85, 0.66);
             const sphere = new Mesh(tokenGeometry, new MeshBasicMaterial({ color }));
             const halo = new Sprite(new SpriteMaterial({ map: glow, color, blending: AdditiveBlending, depthWrite: false, transparent: true }));
@@ -240,14 +241,16 @@ export function create3d(container, { appended }) {
             sphere.position.copy(ports.get(route.hops[0][0]));
             scene.add(sphere);
 
-            await playRoute(route, ticker, () => disposed, {
+            const completed = await playRoute(route, ticker, () => disposed, {
                 depart: (from, to) => setActive(edgeKey(from, to), 1),
                 move: (from, to, t) => curves.get(edgeKey(from, to)).getPoint(t, sphere.position),
                 arrive: (from, to) => {
                     setActive(edgeKey(from, to), -1);
                     pulses.get(to).level = 1;
+                    // Events numbered up to `appended` already have a disc from creation; a route the
+                    // previous renderer left unfinished is replayed here and must not add a second one.
                     if (to === 'store') {
-                        addDisc(token.hue);
+                        if (token.appended > appended) addDisc(token.hue);
                         if (token.appended > shownAppended) showAppended((shownAppended = token.appended));
                     }
                 },
@@ -256,6 +259,7 @@ export function create3d(container, { appended }) {
             scene.remove(sphere);
             sphere.material.dispose();
             halo.material.dispose();
+            return completed;
         },
 
         dispose() {

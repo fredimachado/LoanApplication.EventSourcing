@@ -169,8 +169,9 @@ export function create2d(container, { appended }) {
 
     return {
         // token: { hue, initials, appended } — appended is this event's number in the session.
+        // Resolves true when the route completed, false when dispose() interrupted it.
         async play(route, application, token) {
-            if (disposed) return;
+            if (disposed) return false;
             const color = `hsl(${token.hue} 85% 66%)`;
             const dot = svg('g', { class: 'ftoken' });
             dot.style.setProperty('--token', color);
@@ -179,7 +180,7 @@ export function create2d(container, { appended }) {
             dot.setAttribute('transform', `translate(${start.x} ${start.y})`);
             tokenLayer.append(dot);
 
-            await playRoute(route, ticker, () => disposed, {
+            const completed = await playRoute(route, ticker, () => disposed, {
                 depart: (from, to) => setActive(edgeKey(from, to), 1),
                 move: (from, to, t) => {
                     const path = paths.get(edgeKey(from, to));
@@ -198,6 +199,7 @@ export function create2d(container, { appended }) {
 
             dot.classList.add('leaving');
             setTimeout(() => dot.remove(), 500);
+            return completed;
         },
 
         dispose() {
