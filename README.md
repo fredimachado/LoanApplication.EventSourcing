@@ -16,13 +16,17 @@ Inspired by the [Kurrent loan application sample in Python](https://github.com/k
    | 5–6 | Referred for manual review | `ManualApprovalRequired` |
    | 7–9 | Automatically approved | `LoanApproved` |
 
-4. **Underwriting Web App** listens for `ManualApprovalRequired` events and adds each referral to a table. SignalR pushes new entries to open browser tabs. The table is read-only, so a referral is the last step implemented for applications that need manual review.
+4. **Underwriting Web App** keeps a view of every application and its events. SignalR pushes each change to open browser tabs as an `ApplicationChanged` message. For an application referred for manual review, an underwriter approves or denies it through `POST /api/applications/{id}/decision` with a decision (`Approve` or `Deny`), their name and a reason. The web app records the decision as a `LoanApproved` or `LoanDenied` event with `DecisionType.Manual` and the underwriter's name as `Responsible`. `POST /api/applications/simulate` submits a `LoanRequested` for a random sample applicant, so you can watch an application go through the flow without restarting Automated Applicants.
 
 ## How event sourcing works here
 
 KurrentDB stores one event stream per application, named `loanRequest-<id>` using the application ID without hyphens. Each step appends an event to the same stream, so you can read the application’s history in order. For example, a score of 8 produces `LoanRequested` → `CreditChecked` → `LoanApproved`.
 
-The services hand off work asynchronously through KurrentDB. Each consumer uses a persistent subscription to the event type it handles. The underwriting table is an in-memory view of the referrals the web app has received. It starts empty when the web app restarts. The recorded referrals remain in KurrentDB.
+The workers hand off work asynchronously through KurrentDB. Credit Check and Decision Engine each use a persistent subscription to the event type they handle.
+
+The Underwriting Web App builds its view with a catch-up subscription instead. It reads every `loanRequest-*` stream from the start of the log each time it starts, so the view is rebuilt from KurrentDB after a restart, then keeps following new events. Its API answers once that replay has finished, or returns 503 while it is still loading. It no longer uses the `underwriting` persistent subscription group on `$et-ManualApprovalRequired` that earlier versions created; that group can stay on the server or be deleted.
+
+A manual decision is appended only if the application's stream is still at the revision the web app last saw. If two underwriters decide at the same time, KurrentDB accepts the first and rejects the second, and the API returns 409.
 
 ## Try the sample locally
 
