@@ -1,5 +1,6 @@
-using KurrentDB.Client;
+using System.Text.Json.Serialization;
 using LoanApplication.EventSourcing.Underwriting.WebApp;
+using LoanApplication.EventSourcing.Underwriting.WebApp.Applications;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -7,13 +8,12 @@ builder.AddServiceDefaults();
 
 builder.AddKurrentDBClient("eventstore");
 
-builder.Services.AddSingleton(
-    new KurrentDBPersistentSubscriptionsClient(KurrentDBClientSettings.Create(builder.Configuration.GetConnectionString("eventstore")!)));
 builder.Services.AddHostedService<UnderwritingService>();
-builder.Services.AddSingleton<LoanRequestRepository>();
+builder.Services.AddSingleton<LoanApplicationStore>();
 
 builder.Services.AddRazorPages();
-builder.Services.AddSignalR();
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddSignalR().AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 var app = builder.Build();
 
@@ -35,5 +35,6 @@ app.UseAuthorization();
 app.MapDefaultEndpoints();
 app.MapRazorPages();
 app.MapHub<UnderwritingHub>("/underwritingHub");
+app.MapApplicationEndpoints();
 
 app.Run();

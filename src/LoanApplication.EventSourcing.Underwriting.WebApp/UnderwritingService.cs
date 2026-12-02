@@ -1,104 +1,72 @@
 ﻿using KurrentDB.Client;
 using LoanApplication.EventSourcing.Shared;
 using LoanApplication.EventSourcing.Shared.Events;
+using LoanApplication.EventSourcing.Underwriting.WebApp.Applications;
 using Microsoft.AspNetCore.SignalR;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace LoanApplication.EventSourcing.Underwriting.WebApp;
 
+// Catch-up subscription to every loanRequest-* stream. Replays from the start on each run, so the
+// read model is rebuilt from KurrentDB after a restart; no server-side group and no acks.
 public class UnderwritingService(
-    KurrentDBPersistentSubscriptionsClient subscriptionsClient,
-    LoanRequestRepository loanRequestRepository,
-    IHubContext<UnderwritingHub> hubContext,
+    KurrentDBClient client,
+    LoanApplicationStore store,
+    IHubContext<UnderwritingHub> hub,
     ILogger<UnderwritingService> logger) : BackgroundService
 {
-    private readonly KurrentDBPersistentSubscriptionsClient _subscriptionsClient = subscriptionsClient;
-    private readonly LoanRequestRepository _loanRequestRepository = loanRequestRepository;
-    private readonly IHubContext<UnderwritingHub> _hubContext = hubContext;
-    private readonly ILogger<UnderwritingService> _logger = logger;
-
-    private const string StreamName = "$et-ManualApprovalRequired";
-    private const string GroupName = "underwriting";
-
-    private static readonly JsonSerializerOptions _serializerOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters =
-        {
-            new JsonStringEnumConverter()
-        }
-    };
+    private const string StreamPrefix = "loanRequest-";
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        IEnumerable<PersistentSubscriptionInfo>? subscriptions = null;
-
-        try
+        var caughtUp = false;
+        var start = FromAll.Start;
+        while (!stoppingToken.IsCancellationRequested)
         {
-            subscriptions = await _subscriptionsClient.ListToStreamAsync(StreamName, TimeSpan.FromSeconds(30), cancellationToken: stoppingToken);
+            try
+            {
+                await using var subscription = client.SubscribeToAll(start,
+                    filterOptions: new SubscriptionFilterOptions(StreamFilter.Prefix(StreamPrefix)),
+                    cancellationToken: stoppingToken);
+
+                await foreach (var message in subscription.Messages.WithCancellation(stoppingToken))
+                {
+                    switch (message)
+                    {
+                        case StreamMessage.Event(var resolved):
+                            start = FromAll.After(resolved.OriginalPosition!.Value);
+                            var @event = resolved.Deserialize<IEvent>();
+                            if (@event is null)
+                            {
+                                logger.LogWarning("Skipping event {EventNumber} in '{StreamId}': it could not be deserialized.",
+                                    resolved.Event.EventNumber, resolved.Event.EventStreamId);
+                                continue;
+                            }
+
+                            var view = store.Apply(@event, resolved.Event.EventNumber.ToUInt64());
+                            // Before CaughtUp this is history being replayed, not news for open browsers.
+                            if (view is not null && caughtUp)
+                                await hub.Clients.All.SendAsync("ApplicationChanged",
+                                    new ApplicationChanged(view, view.History[^1]), stoppingToken);
+                            break;
+
+                        case StreamMessage.CaughtUp:
+                            if (!caughtUp)
+                                logger.LogInformation("Read model caught up with {Count} applications.", store.GetAll().Count);
+                            caughtUp = true;
+                            store.MarkCaughtUp();
+                            break;
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "Subscription to '{StreamPrefix}*' dropped; resubscribing.", StreamPrefix);
+                await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
+            }
         }
-        catch (Exception exception)
-        {
-            _logger.LogWarning(exception, "Failed to list subscriptions for '{StreamName}' in group '{GroupName}'.", StreamName, GroupName);
-        }
-
-        if (subscriptions is null || !subscriptions.Any())
-        {
-            _logger.LogInformation("Creating subscription for '{StreamName}' in group '{GroupName}'.", StreamName, GroupName);
-
-            await _subscriptionsClient.CreateToStreamAsync(
-                StreamName,
-                GroupName,
-                new PersistentSubscriptionSettings(resolveLinkTos: true),
-                cancellationToken: stoppingToken);
-        }
-        else
-        {
-            _logger.LogInformation("Subscription for '{StreamName}' in group '{GroupName}' already exists.", StreamName, GroupName);
-        }
-
-        var subscription = await _subscriptionsClient.SubscribeToStreamAsync(
-            StreamName,
-            GroupName,
-            EventAppeared,
-            SubscriptionDropped,
-            cancellationToken: stoppingToken);
-
-        _logger.LogInformation(
-            "Subscribed to '{StreamName}' in group '{GroupName}' with subscription id '{SubscriptionId}'.",
-            StreamName,
-            GroupName,
-            subscription.SubscriptionId);
-    }
-
-    private async Task EventAppeared(PersistentSubscription subscription, ResolvedEvent resolvedEvent, int? nullable, CancellationToken cancellationToken)
-    {
-        var @event = resolvedEvent.Deserialize<ManualApprovalRequired>();
-        if (@event is null)
-        {
-            _logger.LogError("Failed to deserialize event from '{StreamName}' in group '{GroupName}'.", StreamName, GroupName);
-            await subscription.Nack(PersistentSubscriptionNakEventAction.Park, "Failed to deserialize.", resolvedEvent);
-            return;
-        }
-
-        try
-        {
-            _loanRequestRepository.AddManualApproval(@event);
-
-            await _hubContext.Clients.All.SendAsync("ManualApproval", JsonSerializer.Serialize(@event, _serializerOptions), cancellationToken);
-
-            await subscription.Ack(resolvedEvent);
-        }
-        catch (Exception exception)
-        {
-            _logger.LogError(exception, "Failed to process Event '{EventId}'.", @event?.Id);
-            await subscription.Nack(PersistentSubscriptionNakEventAction.Park, exception.Message, resolvedEvent);
-        }
-    }
-
-    private void SubscriptionDropped(PersistentSubscription subscription, SubscriptionDroppedReason reason, Exception? exception)
-    {
-        _logger.LogError(exception, "Subscription Dropped for '{EventStoreStream}' with reason '{SubscriptionDroppedReason}'.", subscription.SubscriptionId, reason);
     }
 }
