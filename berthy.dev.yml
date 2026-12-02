@@ -1,0 +1,27 @@
+apps:
+  credit-check:
+    env:
+      plain:
+        Logging__LogLevel__Default: Debug
+
+  decision-engine:
+    env:
+      plain:
+        Logging__LogLevel__Default: Debug
+
+  underwriting-webapp:
+    env:
+      plain:
+        Logging__LogLevel__Default: Debug
+    roles:
+      web:
+        hostnames:
+          - loan-dev.skynet.homes
+
+ingress:
+  cloudflare:
+    account_id: e003651d3848c0753fc89927214d5533
+    api_token_secret: CLOUDFLARE_API_TOKEN
+    image: cloudflare/cloudflared:2026.11.0
+    tunnel: loan-application-dev
+    dns: true

@@ -1,0 +1,12 @@
+services:
+  automated-applicants:
+    image: ghcr.io/fredimachado/loan-application-automated-applicants:v0.1.0
+    restart: 'no'
+    environment:
+      ConnectionStrings__eventstore: ${ConnectionStrings__eventstore:?ConnectionStrings__eventstore must be set}
+    networks: [berthy]
+
+networks:
+  berthy:
+    external: true
+    name: ${BERTHY_NETWORK:?BERTHY_NETWORK must be set}

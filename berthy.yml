@@ -1,0 +1,71 @@
+project: loan-application
+
+registries:
+  ghcr.io:
+    username: fredimachado
+    password_secret: GHCR_TOKEN
+
+apps:
+  kurrentdb:
+    kind: compose
+    file: deploy/kurrentdb.yml
+    stateful: true
+
+  credit-check:
+    kind: image
+    image: ghcr.io/fredimachado/loan-application-credit-check
+    depends_on: [kurrentdb]
+    env:
+      plain:
+        ConnectionStrings__eventstore: 'kurrentdb://eventstore:2113?tls=false'
+    roles:
+      worker:
+        health:
+          test: [CMD, curl, --fail, --silent, --show-error, 'http://127.0.0.1:8080/health']
+          interval: 10s
+          timeout: 5s
+          start_period: 30s
+          retries: 3
+
+  decision-engine:
+    kind: image
+    image: ghcr.io/fredimachado/loan-application-decision-engine
+    depends_on: [kurrentdb]
+    env:
+      plain:
+        ConnectionStrings__eventstore: 'kurrentdb://eventstore:2113?tls=false'
+    roles:
+      worker:
+        health:
+          test: [CMD, curl, --fail, --silent, --show-error, 'http://127.0.0.1:8080/health']
+          interval: 10s
+          timeout: 5s
+          start_period: 30s
+          retries: 3
+
+  underwriting-webapp:
+    kind: image
+    image: ghcr.io/fredimachado/loan-application-underwriting-webapp
+    depends_on: [kurrentdb]
+    env:
+      plain:
+        ConnectionStrings__eventstore: 'kurrentdb://eventstore:2113?tls=false'
+    roles:
+      web:
+        replicas: 1
+        port: 8080
+        health:
+          test: [CMD, curl, --fail, --silent, --show-error, 'http://127.0.0.1:8080/health']
+          interval: 10s
+          timeout: 5s
+          start_period: 30s
+          retries: 3
+
+  # Seed sample applications after the consumers are up on a full deploy.
+  automated-applicants:
+    kind: compose
+    file: deploy/automated-applicants.yml
+    depends_on: [credit-check, decision-engine, underwriting-webapp]
+    env:
+      plain:
+        ConnectionStrings__eventstore: 'kurrentdb://eventstore:2113?tls=false'

@@ -1,0 +1,26 @@
+services:
+  eventstore:
+    image: docker.kurrent.io/kurrent-latest/kurrentdb:26.1.1
+    restart: unless-stopped
+    environment:
+      KURRENTDB_CLUSTER_SIZE: '1'
+      KURRENTDB_INSECURE: 'true'
+      KURRENTDB_RUN_PROJECTIONS: All
+      KURRENTDB_START_STANDARD_PROJECTIONS: 'true'
+    volumes:
+      - eventstore-data:/var/lib/kurrentdb
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, --show-error, 'http://127.0.0.1:2113/health/live']
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
+    networks: [berthy]
+
+volumes:
+  eventstore-data:
+
+networks:
+  berthy:
+    external: true
+    name: ${BERTHY_NETWORK:?BERTHY_NETWORK must be set}
