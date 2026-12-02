@@ -46,6 +46,8 @@ Open **How it works** to watch applications travel through the system live. Each
 
 ## Deploy with Berthy
 
+[Berthy](https://berthy.pages.dev/) deploys the sample to a server using the `berthy*.yml` manifests in the repository root.
+
 If `dev` needs an agent, run the setup command from the repository root with your SSH user and the server’s private IP address.
 
 ```powershell
