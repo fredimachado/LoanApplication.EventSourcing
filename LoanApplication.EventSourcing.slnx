@@ -10,5 +10,7 @@
     <Project Path="src/LoanApplication.EventSourcing.AppHost/LoanApplication.EventSourcing.AppHost.csproj" />
     <Project Path="src/LoanApplication.EventSourcing.ServiceDefaults/LoanApplication.EventSourcing.ServiceDefaults.csproj" />
   </Folder>
-  <Folder Name="/tests/" />
+  <Folder Name="/tests/">
+    <Project Path="tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests.csproj" />
+  </Folder>
 </Solution>
