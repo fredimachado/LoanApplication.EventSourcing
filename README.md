@@ -36,7 +36,7 @@ Install the .NET 11 SDK and start Docker. From the repository root, run the Aspi
 dotnet run --project src/LoanApplication.EventSourcing.AppHost/LoanApplication.EventSourcing.AppHost.csproj
 ```
 
-Open the `underwriting-webapp` endpoint from the Aspire dashboard to see referrals. The table can be empty if none of the sample applications score 5 or 6. The `credit-check` logs in the dashboard show application IDs and scores. Use an ID to find the full event history in KurrentDB.
+Open the `underwriting-webapp` endpoint from the Aspire dashboard. The Applications page lists every application, including the ones the Decision Engine approved or denied automatically, and updates live. Click **Simulate application** to submit a new one and watch its status change. Click an application to see its event stream; for one that needs review, enter your name and a reason, then approve or deny it.
 
 ## Deploy with Berthy
 
