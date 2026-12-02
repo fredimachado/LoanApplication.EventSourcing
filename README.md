@@ -38,6 +38,8 @@ dotnet run --project src/LoanApplication.EventSourcing.AppHost/LoanApplication.E
 
 Open the `underwriting-webapp` endpoint from the Aspire dashboard. The Applications page lists every application, including the ones the Decision Engine approved or denied automatically, and updates live. Click **Simulate application** to submit a new one and watch its status change. Click an application to see its event stream; for one that needs review, enter your name and a reason, then approve or deny it.
 
+Open **How it works** to watch applications travel through the system live. Each event is a coloured dot that moves from the service that appended it, through the application's `loanRequest-<id>` stream in KurrentDB, to the next reader: the `credit-check` or `decision-engine` persistent subscription group (reading `$et-LoanRequested` or `$et-CreditChecked`), or this web app's catch-up subscription. It ends at Approved or Denied. A caption and an event log explain each step. Switch between the 2D view (SVG) and the 3D view (three.js, vendored under `wwwroot/lib/three` so the page works offline).
+
 ## Deploy with Berthy
 
 If `dev` needs an agent, run the setup command from the repository root with your SSH user and the server’s private IP address.
