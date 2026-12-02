@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/LoanApplication.EventSourcing.AutomatedApplicants/LoanApplication.EventSourcing.AutomatedApplicants.csproj" />
+    <Project Path="src/LoanApplication.EventSourcing.CreditCheck/LoanApplication.EventSourcing.CreditCheck.csproj" />
+    <Project Path="src/LoanApplication.EventSourcing.DecisionEngine/LoanApplication.EventSourcing.DecisionEngine.csproj" />
+    <Project Path="src/LoanApplication.EventSourcing.Shared/LoanApplication.EventSourcing.Shared.csproj" />
+    <Project Path="src/LoanApplication.EventSourcing.Underwriting.WebApp/LoanApplication.EventSourcing.Underwriting.WebApp.csproj" />
+  </Folder>
+  <Folder Name="/src/Aspire/">
+    <Project Path="src/LoanApplication.EventSourcing.AppHost/LoanApplication.EventSourcing.AppHost.csproj" />
+    <Project Path="src/LoanApplication.EventSourcing.ServiceDefaults/LoanApplication.EventSourcing.ServiceDefaults.csproj" />
+  </Folder>
+  <Folder Name="/tests/" />
+</Solution>
