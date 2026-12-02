@@ -3,8 +3,130 @@
 @{
     ViewData["Title"] = "Applications";
 }
+@* Static shell only: wwwroot/js/applications.js renders every application from the API and SignalR. *@
 
-<div class="container">
-    <h1>Applications</h1>
-    <p>The applications list is served by <a href="/api/applications">/api/applications</a>.</p>
+<section class="page-head">
+    <div>
+        <h1>Applications</h1>
+        <p class="lede">
+            Every loan application in KurrentDB, rebuilt from its event stream and updated live.
+            The Decision Engine approves scores of 7–9 and denies 1–4 on its own; 5–6 wait here for an underwriter.
+        </p>
+    </div>
+    <div class="page-actions">
+        <span class="action-status" id="simulate-status" role="status"></span>
+        <button class="btn btn-primary" id="simulate" type="button">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+            Simulate application
+        </button>
+    </div>
+</section>
+
+<section class="kpis" aria-label="Summary">
+    <div class="kpi">
+        <h2 class="kpi-label">Total</h2>
+        <p class="kpi-value" data-kpi="total">–</p>
+        <p class="kpi-split" data-kpi="total-split"></p>
+    </div>
+    <div class="kpi" data-tone="review">
+        <h2 class="kpi-label">Needs review</h2>
+        <p class="kpi-value" data-kpi="review">–</p>
+        <p class="kpi-split">Scores 5–6, waiting for an underwriter</p>
+    </div>
+    <div class="kpi" data-tone="approved">
+        <h2 class="kpi-label">Approved</h2>
+        <p class="kpi-value" data-kpi="approved">–</p>
+        <p class="kpi-split" data-kpi="approved-split"></p>
+    </div>
+    <div class="kpi" data-tone="denied">
+        <h2 class="kpi-label">Denied</h2>
+        <p class="kpi-value" data-kpi="denied">–</p>
+        <p class="kpi-split" data-kpi="denied-split"></p>
+    </div>
+</section>
+
+<div class="tabs" id="filters" role="group" aria-label="Filter applications by status">
+    <button type="button" class="tab" data-filter="all" aria-pressed="true">All <span class="tab-count" data-count="all">0</span></button>
+    <button type="button" class="tab" data-filter="review" data-tone="review" aria-pressed="false">Needs review <span class="tab-count" data-count="review">0</span></button>
+    <button type="button" class="tab" data-filter="approved" aria-pressed="false">Approved <span class="tab-count" data-count="approved">0</span></button>
+    <button type="button" class="tab" data-filter="denied" aria-pressed="false">Denied <span class="tab-count" data-count="denied">0</span></button>
+    <button type="button" class="tab" data-filter="progress" aria-pressed="false">In progress <span class="tab-count" data-count="progress">0</span></button>
 </div>
+
+<div class="panel">
+    <table class="apps">
+        <thead>
+            <tr>
+                <th scope="col">Applicant</th>
+                <th scope="col" class="num">Amount</th>
+                <th scope="col">Credit score</th>
+                <th scope="col">Status</th>
+                <th scope="col">Decision</th>
+                <th scope="col" class="num">Updated</th>
+            </tr>
+        </thead>
+        <tbody id="app-rows"></tbody>
+    </table>
+    <div class="empty" id="empty" role="status">
+        <p class="empty-title" id="empty-title">Loading applications…</p>
+        <p class="empty-text" id="empty-text">Reading every loanRequest-* stream from KurrentDB.</p>
+    </div>
+</div>
+
+<dialog class="drawer" id="drawer" aria-labelledby="drawer-title">
+    <div class="drawer-panel">
+        <header class="drawer-head">
+            <div class="drawer-heading">
+                <div id="drawer-status"></div>
+                <h2 id="drawer-title"></h2>
+                <p class="drawer-sub" id="drawer-sub"></p>
+            </div>
+            <button type="button" class="icon-btn" id="drawer-close" aria-label="Close details">
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+            </button>
+        </header>
+
+        <div class="drawer-scroll">
+            <dl class="facts" id="drawer-facts"></dl>
+
+            <div class="notice" id="decision-waiting" role="status" hidden>
+                <span class="spinner" aria-hidden="true"></span>
+                Decision recorded — waiting for the event…
+            </div>
+
+            @* Outside the form: a 409 refreshes the application, which hides the form but should keep the message. *@
+            <p class="form-error" id="decision-error" role="alert" hidden></p>
+
+            <form class="decision" id="decision-form" hidden>
+                <div class="decision-head">
+                    <h3>Your decision</h3>
+                    <p>The Decision Engine referred this application to an underwriter. Your decision is appended to its stream as <code>LoanApproved</code> or <code>LoanDenied</code>.</p>
+                </div>
+                <label class="field">
+                    <span>Underwriter</span>
+                    <input id="underwriter" name="underwriter" autocomplete="name" required placeholder="Your name" />
+                </label>
+                <label class="field">
+                    <span>Reason</span>
+                    <textarea id="reason" name="reason" rows="3" required placeholder="Why are you approving or denying it?"></textarea>
+                </label>
+                <div class="decision-actions">
+                    <button type="submit" class="btn btn-approve" name="decision" value="Approve">Approve</button>
+                    <button type="submit" class="btn btn-deny" name="decision" value="Deny">Deny</button>
+                </div>
+            </form>
+
+            <section class="stream" aria-labelledby="stream-title">
+                <div class="stream-head">
+                    <h3 id="stream-title">Event stream</h3>
+                    <code class="stream-name" id="drawer-stream"></code>
+                </div>
+                <ol class="timeline" id="drawer-timeline"></ol>
+            </section>
+        </div>
+    </div>
+</dialog>
+
+@section Scripts {
+    <script type="module" src="~/js/applications.js" asp-append-version="true"></script>
+}
