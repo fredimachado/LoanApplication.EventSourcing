@@ -1,49 +1,46 @@
-﻿<!DOCTYPE html>
+﻿@{
+    var currentPage = ViewContext.RouteData.Values["page"] as string;
+}
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - LoanApplication.EventSourcing.Underwriting.WebApp</title>
-    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <meta name="color-scheme" content="dark" />
+    <title>@ViewData["Title"] · Underwriting</title>
+    <link rel="icon" href="~/favicon.ico" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
-    <link rel="stylesheet" href="~/LoanApplication.EventSourcing.Underwriting.WebApp.styles.css" asp-append-version="true" />
 </head>
 <body>
-    <header>
-        <nav class="navbar navbar-expand-sm navbar-toggleable-sm navbar-light bg-white border-bottom box-shadow mb-3">
-            <div class="container">
-                <a class="navbar-brand" asp-area="" asp-page="/Index">LoanApplication.EventSourcing.Underwriting.WebApp</a>
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
-                        aria-expanded="false" aria-label="Toggle navigation">
-                    <span class="navbar-toggler-icon"></span>
-                </button>
-                <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
-                    <ul class="navbar-nav flex-grow-1">
-                        <li class="nav-item">
-                            <a class="nav-link text-dark" asp-area="" asp-page="/Index">Home</a>
-                        </li>
-                    </ul>
-                </div>
+    <header class="topbar">
+        <div class="topbar-inner">
+            <a class="brand" asp-page="/Index">
+                <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="4" rx="1.5" />
+                    <rect x="3" y="10" width="13" height="4" rx="1.5" />
+                    <rect x="3" y="16" width="8" height="4" rx="1.5" />
+                </svg>
+                <span class="brand-name">Underwriting</span>
+                <span class="brand-tag">Event-sourcing demo</span>
+            </a>
+            <nav class="nav" aria-label="Main">
+                <a class="nav-link" asp-page="/Index" aria-current="@(currentPage == "/Index" ? "page" : null)">Applications</a>
+                <a class="nav-link" asp-page="/Flow" aria-current="@(currentPage == "/Flow" ? "page" : null)">How it works</a>
+            </nav>
+            <div class="live" data-live-indicator data-state="connecting" role="status" title="SignalR connection to the web app">
+                <span class="live-dot" aria-hidden="true"></span>
+                <span data-live-label>Connecting…</span>
             </div>
-        </nav>
-    </header>
-    <div class="container">
-        <main role="main" class="pb-3">
-            @RenderBody()
-        </main>
-    </div>
-
-    <footer class="border-top footer text-muted">
-        <div class="container">
-            &copy; 2024 - LoanApplication Underwriting WebApp
         </div>
-    </footer>
+    </header>
 
-    <script src="~/lib/jquery/dist/jquery.min.js"></script>
-    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="~/js/signalr/dist/browser/signalr.js"></script>
-    <script src="~/js/site.js" asp-append-version="true"></script>
+    <main class="page">
+        @RenderBody()
+    </main>
 
+    <script src="~/js/signalr/dist/browser/signalr.min.js"></script>
+    @* No asp-append-version: page modules import "./hub.js", and a different URL would load a second copy with its own connection. *@
+    <script type="module" src="~/js/hub.js"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

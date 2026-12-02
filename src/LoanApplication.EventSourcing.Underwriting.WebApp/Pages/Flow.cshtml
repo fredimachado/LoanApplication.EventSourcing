@@ -1,0 +1,89 @@
+﻿@page
+@model FlowModel
+@{
+    ViewData["Title"] = "How it works";
+}
+@* Static shell only: wwwroot/js/flow/flow-page.js animates every ApplicationChanged message.
+   The import map must come before any module script (hub.js in _Layout.cshtml); three.js is vendored under wwwroot/lib/three.
+   "!script" opts out of the script tag helper, which otherwise drops type="importmap" from a hand-written map. *@
+<!script type="importmap">
+{
+    "imports": {
+        "three": "/lib/three/build/three.module.js",
+        "three/addons/": "/lib/three/examples/jsm/"
+    }
+}
+</!script>
+
+<section class="page-head">
+    <div>
+        <h1>How it works</h1>
+        <p class="lede">
+            Watch applications travel through the system as it happens. Each dot is one event of one application,
+            appended to KurrentDB and handed to the next worker. Every application keeps its own colour.
+        </p>
+    </div>
+    <div class="page-actions">
+        <span class="action-status" id="simulate-status" role="status"></span>
+        <div class="tabs flow-views" id="flow-views" role="group" aria-label="View">
+            <button type="button" class="tab" data-view="2d" aria-pressed="true">2D</button>
+            <button type="button" class="tab" data-view="3d" aria-pressed="false">3D</button>
+        </div>
+        <button class="btn btn-primary" id="simulate" type="button">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg>
+            Simulate application
+        </button>
+    </div>
+</section>
+
+<div class="flow-layout">
+    <section class="flow-main" aria-label="Flow">
+        <div class="panel flow-panel">
+            <p class="flow-notice" id="flow-notice" role="status" hidden></p>
+            <div class="flow-stage" id="flow-stage" data-view="2d"></div>
+            <div class="flow-caption" id="flow-caption" role="status" aria-live="polite">
+                <span class="flow-caption-text">Click <strong>Simulate application</strong> to send one through the system.</span>
+            </div>
+        </div>
+
+        <dl class="flow-legend">
+            <div class="flow-legend-item">
+                <dt><span class="swatch swatch-token" aria-hidden="true"></span>Event</dt>
+                <dd>One event of one application, moving to where it is read next.</dd>
+            </div>
+            <div class="flow-legend-item">
+                <dt><span class="swatch" data-kind="store" aria-hidden="true"></span>Stream</dt>
+                <dd>KurrentDB keeps one stream per application, <code>loanRequest-&lt;id&gt;</code>. Every step appends to it.</dd>
+            </div>
+            <div class="flow-legend-item">
+                <dt><span class="swatch swatch-edge" aria-hidden="true"></span><code>$et-&lt;EventType&gt;</code></dt>
+                <dd>The <code>$by_event_type</code> system projection links every event into a stream per event type.</dd>
+            </div>
+            <div class="flow-legend-item">
+                <dt><span class="swatch" data-kind="worker" aria-hidden="true"></span>Persistent subscription</dt>
+                <dd>Groups <code>credit-check</code> and <code>decision-engine</code>: the server remembers each group's position and hands every event to a worker.</dd>
+            </div>
+            <div class="flow-legend-item">
+                <dt><span class="swatch" data-kind="human" aria-hidden="true"></span>Catch-up subscription</dt>
+                <dd>This web app reads <code>$all</code> from the start to rebuild its view, then follows new events. Scores of 5–6 wait here for an underwriter.</dd>
+            </div>
+            <div class="flow-legend-item">
+                <dt><span class="swatch" data-kind="outcome" aria-hidden="true"></span>Outcome</dt>
+                <dd>7–9 approved and 1–4 denied automatically. A manual decision is appended only if the stream has not moved on.</dd>
+            </div>
+        </dl>
+    </section>
+
+    <aside class="panel flow-log-panel" aria-labelledby="flow-log-title">
+        <div class="flow-log-bar">
+            <h2 id="flow-log-title">Event log</h2>
+            <span>Newest first</span>
+        </div>
+        <p class="flow-log-empty" id="flow-log-empty">No events yet. Events appear here as they are animated.</p>
+        <ol class="flow-log" id="flow-log"></ol>
+    </aside>
+</div>
+
+@section Scripts {
+    <script type="module" src="~/js/flow/flow-page.js" asp-append-version="true"></script>
+}

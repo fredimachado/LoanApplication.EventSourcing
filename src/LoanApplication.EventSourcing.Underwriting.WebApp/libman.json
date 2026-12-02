@@ -9,6 +9,17 @@
         "dist/browser/signalr.js",
         "dist/browser/signalr.min.js"
       ]
+    },
+    {
+      "library": "three@0.187.0",
+      "destination": "wwwroot/lib/three/",
+      "files": [
+        "build/three.module.js",
+        "build/three.core.js",
+        "examples/jsm/controls/OrbitControls.js",
+        "examples/jsm/renderers/CSS2DRenderer.js",
+        "LICENSE"
+      ]
     }
   ]
 }
