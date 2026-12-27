@@ -28,18 +28,18 @@ All the people in the sample are made up. With real ones, this would be the list
 | `LoanApproved`, `LoanDenied` | The underwriter's name and the reason, which is free text |
 | Memory of the web app | Name, national ID, city, state, score, reason, the underwriter's name |
 | Every open browser | The same, for **all** applications |
-| Logs | The whole `LoanRequested` event, from Automated Applicants |
+| Logs | Normally only ids and scores, but an error message may hold more |
 | Error messages in [parked events](/operations/parked-events) | Normally none, but it depends on the error |
 
-The log line is easy to miss:
+Logs are easy to forget on such a list. Automated Applicants writes only the id of an application:
 
 ```csharp
-_logger.LogInformation("Appending event {EventId} to stream. {@LoanRequested}",
-    eventToAppend.Id, eventToAppend);
+_logger.LogInformation("Appending event {EventId} to stream.", eventToAppend.Id);
 ```
 
 [Source](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.AutomatedApplicants/AutomatedLoanRequests.cs)
 
+Passing the whole event would be just as short, and it would put the name, the address and the national ID into the log.
 The event is a [record](https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/record), and .NET
 writes a record as text with all its fields. Such a line is copied to wherever logs go, and logs are usually readable by
 many more people than the database.
@@ -112,8 +112,10 @@ The streams `$et-LoanRequested` and `$et-CreditChecked`, which the workers read,
 the original is deleted, the link stays and points at nothing. It holds no personal data, only the stream's name and a
 number.
 
-If such a link reaches a worker, for example because an old event is delivered again, there is no event to read. The
-worker's `Deserialize` fails and returns `null`, and the worker parks it. That is harmless, but it looks like an error.
+If such a link reaches a worker, for example because an old event is delivered again, there is no event to read.
+`Deserialize` throws, and the worker parks the link like any other event it cannot read. The log line then names the link,
+for example `Failed to handle event 5 in '$et-LoanRequested'; parking it.` You can leave it parked. A replay would only
+park it again.
 
 KurrentDB can also shorten a stream instead of deleting it. The setting `$tb` (truncate before) hides all events before a
 number, and `$maxAge` hides events after a time. Events in the middle of a stream cannot be removed. For this sample
@@ -134,10 +136,9 @@ handle it like any other event and remove the name from its list. It contains on
 ## What this project would add first
 
 1. Remove `NationalId` from `CreditChecked`. Nothing reads it.
-2. Log the id of an application, not the whole application.
-3. Send the national ID to the browser only when someone opens an application, and only to people who may see it. That
+2. Send the national ID to the browser only when someone opens an application, and only to people who may see it. That
    needs the [sign-in](/beyond/security) first.
-4. Move name, address and national ID to a table of their own, with a date on which each row can go.
+3. Move name, address and national ID to a table of their own, with a date on which each row can go.
 
 ## Learn more
 

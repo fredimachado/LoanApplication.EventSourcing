@@ -96,47 +96,44 @@ them. That setting doesn't touch what is stored.
 serializer build it:
 
 ```csharp
-try
+// Throws when the event cannot be read, so the caller decides whether to park or skip it.
+public static T Deserialize<T>(this ResolvedEvent resolvedEvent) where T : class
 {
     var eventClrTypeName = JsonDocument.Parse(resolvedEvent.Event.Metadata)
         .RootElement
         .GetProperty("EventClrTypeName")
         .GetString();
 
-    return JsonSerializer.Deserialize(
+    return (T)JsonSerializer.Deserialize(
         Encoding.UTF8.GetString(resolvedEvent.Event.Data.Span),
-        Type.GetType(eventClrTypeName!)!) as T;
+        Type.GetType(eventClrTypeName!, throwOnError: true)!)!;
 }
-catch (Exception exception)
-{
-    Console.WriteLine($"Exception: {exception.Message}");
-    // ...
-}
-
-return null;
 ```
 
-It never throws. Metadata that is missing, a class that no longer exists, JSON that doesn't fit: each one ends as
-`null`, and so does an event of another type than the caller asked for. The caller decides what `null` means:
+[Source](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/EventStoreExtensions.cs)
 
-| Service | On `null` |
+A lot can go wrong here: metadata that is missing, a class that no longer exists, JSON that doesn't fit, or an event of
+another type than the caller asked for. Each of these throws an exception that says what the problem is. The method
+doesn't catch it, because the right answer depends on who is asking:
+
+| Service | When an event can't be read |
 |---|---|
 | Credit Check, Decision Engine | Logs an error and [parks](/concepts/delivery) the event, which sets it aside for a person |
-| Underwriting | Logs a warning and skips the event. The application's view stays as it was |
+| Underwriting | Logs an error and skips the event. The application's view stays as it was |
 
 The two answers fit the two jobs. A worker that skipped an event would leave an application without a score and nobody
 would know. The web app only shows data, and one odd event should not hide all the others.
 
-The reason for the failure goes to the console with `Console.WriteLine`, not to the logger. You find it in the program's
-console output, but not among its [structured logs](/concepts/observability).
+In both cases the exception goes into the [log](/concepts/observability) with the event's number and its stream, so you
+can see which event it was and why it failed.
 
 ## What the class name ties you to
 
 `EventClrTypeName` is easy to use. Any event can be read with one line, and nobody has to keep a list of event types.
 The price is that a name from your code is now written into every stored event, for ever:
 
-- **Rename or move the class** and `Type.GetType` finds nothing. Every event stored under the old name comes back as
-  `null`. The same goes for renaming the namespace or the project.
+- **Rename or move the class** and `Type.GetType` finds nothing. Reading any event stored under the old name then ends
+  in an exception. The same goes for renaming the namespace or the project.
 - **Other languages can't use it.** A Python service could read the type `LoanRequested`, but not the .NET name.
 - **The reader trusts the data.** Whoever can write to KurrentDB chooses which .NET type the reader looks up and builds.
 

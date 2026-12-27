@@ -2,8 +2,8 @@
 
 ::: tip Em resumo
 Os problemas que podem aparecer quando você roda este exemplo, cada um com o sintoma que você vê, a causa e a correção.
-Muitos deles se resumem a um programa que está parado, ou que está rodando mas já não ouve. As explicações mais longas
-ficam em outras páginas, e cada item tem links para elas.
+Muitos deles se resumem a um programa que está parado, ou a um banco de dados que ninguém consegue alcançar. As
+explicações mais longas ficam em outras páginas, e cada item tem links para elas.
 :::
 
 ## Primeiro, veja o que está rodando {#first-see-what-is-running}
@@ -54,35 +54,34 @@ rodando, abra o log dele no painel e procure o último erro.
 - **Causa.** A aplicação web usa o certificado de desenvolvimento do .NET, e o seu computador ainda não confia nele.
 - **Correção.** Rode `dotnet dev-certs https --trust` uma vez e reinicie o navegador.
 
-### Um worker registra "Failed to list subscriptions" no primeiro início {#a-worker-logs-failed-to-list-subscriptions-on-the-first-start}
+### Um worker registra "dropped; resubscribing" sem parar {#a-worker-logs-dropped-resubscribing-again-and-again}
 
-- **Sintoma.** O Credit Check ou o Decision Engine registra um aviso com um erro longo logo depois do primeiro início.
-- **Causa.** O worker pergunta ao KurrentDB quais grupos de assinatura existem. Num banco vazio não há nenhum, e o
-  KurrentDB responde com um erro em vez de uma lista vazia.
-- **Correção.** Não precisa fazer nada. As linhas seguintes devem dizer "Creating subscription for" e "Subscribed to".
-  Se elas não aparecem, leia o erro que vem depois.
+- **Sintoma.** O Credit Check ou o Decision Engine registra um erro a cada poucos segundos. Ele começa com "Subscription
+  to" e termina com "dropped; resubscribing."
+- **Causa.** O worker não consegue alcançar o KurrentDB. Ele tenta de novo dois segundos depois de cada falha e registra
+  todas no log.
+- **Correção.** Verifique se o `eventstore` está rodando. Se o contêiner dele está parado,
+  [inicie-o com o Docker](/pt-BR/operations/failures#kurrentdb-stops). O worker não precisa ser reiniciado. Ele registra
+  "Subscribed to" quando se conecta de novo.
 
 ## Na página Applications {#on-the-applications-page}
 
 ### Todo pedido novo fica em Submitted {#every-new-application-stays-on-submitted}
 
 - **Sintoma.** Pedidos novos aparecem, mas nenhum recebe um score.
-- **Causa.** O Credit Check está parado, ou está rodando mas a assinatura dele terminou. O segundo caso acontece depois
-  que o KurrentDB foi parado ou reiniciado. O log dele tem então uma linha que começa com "Subscription Dropped for", e
-  nada depois dela. O recurso continua aparecendo como Running.
-- **Correção.** Reinicie o `credit-check` pelo painel, e o `decision-engine` também, já que aconteceu o mesmo com ele.
-  [O que acontece quando uma parte falha](/pt-BR/operations/failures) explica por que eles não se reconectam.
+- **Causa.** O Credit Check está parado. Ou está rodando, mas não consegue tratar os seus eventos e estaciona cada um com
+  a linha "Failed to handle event" no log.
+- **Correção.** Inicie o `credit-check` pelo painel. Ele dá conta de tudo o que esperou. Se ele estava rodando o tempo
+  todo, leia a exceção no log dele e procure a linha em [Nos logs](#in-the-logs).
 
 Se os pedidos recebem um score mas ficam em **Credit checked**, o mesmo vale só para o Decision Engine.
 
 ### Um pedido está preso, os outros passam {#one-application-is-stuck-others-go-through}
 
 - **Sintoma.** Um pedido fica em **Submitted** ou **Credit checked** enquanto outros mais novos recebem uma decisão.
-- **Causa.** O evento dele foi [estacionado](/pt-BR/operations/parked-events), ou seja, posto de lado depois de um erro.
-  Ou ele chegou antes de o worker criar o seu grupo de assinatura, o que pode acontecer com o primeiro pedido num banco
-  vazio.
-- **Correção.** Procure um evento estacionado e reenvie. Se não há nenhum, o evento nunca foi entregue e não há o que
-  reenviar. Clique em **Simulate application** para ter um pedido novo.
+- **Causa.** O evento dele foi [estacionado](/pt-BR/operations/parked-events), ou seja, posto de lado depois de um erro. O
+  worker faz uma tentativa por evento, então um problema que durou um segundo já basta.
+- **Correção.** Procure o evento estacionado e reenvie.
 
 ### A página diz "Waiting for the read model" {#the-page-says-waiting-for-the-read-model}
 
@@ -97,9 +96,9 @@ Se os pedidos recebem um score mas ficam em **Credit checked**, o mesmo vale só
 
 - **Sintoma.** A mensagem aparece ao lado de **Simulate application** ou acima do formulário de decisão.
 - **Causa.** A aplicação web não conseguiu gravar no KurrentDB. A lista ainda aparece, porque está na memória dela.
-- **Correção.** Inicie o contêiner do KurrentDB com `docker start` e depois reinicie os dois workers.
-  [O KurrentDB para](/pt-BR/operations/failures#kurrentdb-stops) tem os comandos. Não inicie o `eventstore` pelo painel,
-  porque isso dá a você um banco de dados novo e vazio.
+- **Correção.** Inicie o contêiner do KurrentDB com `docker start`.
+  [O KurrentDB para](/pt-BR/operations/failures#kurrentdb-stops) tem os comandos. A aplicação web e os workers se
+  reconectam sozinhos. Não inicie o `eventstore` pelo painel, porque isso dá a você um banco de dados novo e vazio.
 
 ### "Could not reach the web app." {#could-not-reach-the-web-app}
 
@@ -118,7 +117,7 @@ Se os pedidos recebem um score mas ficam em **Credit checked**, o mesmo vale só
 ::: details Mais fundo: a segunda mensagem volta toda vez
 Se ela volta a cada tentativa e a linha do tempo do pedido não muda, a aplicação web está atrasada em relação ao banco
 para sempre. Isso acontece quando o stream tem um evento que ela não conseguiu ler ou não conhece. Ela pulou o evento,
-então continua esperando uma versão mais antiga. O log dela tem um aviso que começa com "Skipping event", ou nada, se o
+então continua esperando uma versão mais antiga. O log dela tem um erro que começa com "Skipping event", ou nada, se o
 evento foi lido mas não tem regra no código. [Mudar eventos](/pt-BR/beyond/changing-events) explica como se chega aí e
 como evitar.
 :::
@@ -145,8 +144,8 @@ como evitar.
 - **Sintoma.** Você removeu o contêiner do KurrentDB, mas a página mostra pedidos de antes.
 - **Causa.** Uma página aberta só acrescenta e atualiza linhas. Se eles ainda estão lá depois de recarregar, a aplicação
   web nunca foi reiniciada e os guarda na memória.
-- **Correção.** Recarregue a página. Se não bastar, reinicie o `underwriting-webapp`. Reinicie também os dois workers,
-  porque as assinaturas deles terminaram com o contêiner antigo.
+- **Correção.** Recarregue a página. Se não bastar, reinicie o `underwriting-webapp`. Os workers não precisam ser
+  reiniciados.
 
 ## Na página How it works {#on-the-how-it-works-page}
 
@@ -167,18 +166,28 @@ como evitar.
 
 ## Nos logs {#in-the-logs}
 
-### "Subscription Dropped" enquanto o exemplo está parando {#subscription-dropped-while-the-sample-is-stopping}
+### "Failed to handle event" {#failed-to-handle-event}
 
-- **Sintoma.** Um worker registra isso no nível Error bem quando você para o AppHost.
-- **Causa.** Parar um worker encerra a assinatura dele, e o mesmo método registra todo encerramento como erro.
-- **Correção.** Não precisa fazer nada. A linha só importa quando o worker continua rodando depois dela.
+- **Sintoma.** Um worker registra um erro como "Failed to handle event 0 in 'loanRequest-…'; parking it."
+- **Causa.** O worker não conseguiu ler o evento ou não conseguiu gravar o resultado, e estacionou o evento. A exceção
+  logo abaixo da linha diz qual dos dois casos foi.
+- **Correção.** Siga [Eventos estacionados](/pt-BR/operations/parked-events).
 
-### "Failed to check credit" ou "Failed to decide" {#failed-to-check-credit-or-failed-to-decide}
+### "was already handled" {#was-already-handled}
 
-- **Sintoma.** Um worker registra uma dessas linhas com um erro.
-- **Causa.** O worker não conseguiu gravar o resultado e estacionou o evento. Se o erro é sobre uma versão esperada
-  errada, o pedido já tinha o próximo evento e a entrega era uma duplicata.
-- **Correção.** Siga [Eventos estacionados](/pt-BR/operations/parked-events). Uma duplicata não precisa de nada.
+- **Sintoma.** Um worker registra linhas como "Event 0 in 'loanRequest-…' was already handled.", muitas vezes várias
+  seguidas depois que o KurrentDB foi reiniciado.
+- **Causa.** O KurrentDB entregou de novo eventos que o worker já tinha terminado.
+  [Duplicatas, novas tentativas e estacionamento](/pt-BR/concepts/delivery) explica por que isso acontece.
+- **Correção.** Não precisa fazer nada. Os pedidos têm o seu score ou a sua decisão, e nada foi guardado duas vezes.
+
+### "Skipping event" {#skipping-event}
+
+- **Sintoma.** A aplicação web registra um erro como "Skipping event 1 in 'loanRequest-…': the read model could not apply
+  it."
+- **Causa.** A aplicação web não conseguiu ler o evento, ou o próprio código dela falhou com ele. Ela segue com o próximo
+  evento, então o pedido na página pode estar atrasado.
+- **Correção.** Corrija o código e reinicie o `underwriting-webapp`. Ele lê todos os eventos de novo desde o começo.
 
 <div class="deeper">
 

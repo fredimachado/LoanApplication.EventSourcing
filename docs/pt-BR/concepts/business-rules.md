@@ -34,6 +34,10 @@ public static ManualDecisionResult Decide(LoanApplicationView? application, Deci
     if (string.IsNullOrWhiteSpace(underwriter) || string.IsNullOrWhiteSpace(reason))
         return new ManualDecisionResult.Invalid("Enter an underwriter name and a reason.");
 
+    // JSON may carry any number for an enum, so 7 gets this far.
+    if (!Enum.IsDefined(outcome))
+        return new ManualDecisionResult.Invalid("Choose Approve or Deny.");
+
     // ... build LoanApproved or LoanDenied
     return new ManualDecisionResult.Accepted(decision, application.StreamRevision);
 }
@@ -91,11 +95,12 @@ Um analista que esquece o motivo é um acontecimento normal do dia. Uma exceçã
 código entre o `throw` e o `catch`. De fora não se vê que um método lança exceção, então quem chama se esquece de tratar.
 
 A regra prática neste código: uma resposta que o usuário pode causar é um valor, e um erro no programa é uma exceção.
-`Decide` tem uma dessas também. Um resultado que não é nem Approve nem Deny lança uma `ArgumentOutOfRangeException`.
+`Decide` tem as duas.
 
-Uma requisição consegue chegar a essa linha. A configuração JSON dos enums aceita números além de nomes, então
-`{"decision": 5, "underwriter": "Jane", "reason": "x"}` para um pedido que espera por análise termina em 500, e não em 400.
-Não há prejuízo, porque nada é guardado, mas um 400 seria a resposta melhor.
+A configuração JSON dos enums aceita números além de nomes, então uma requisição pode trazer `"decision": 7`. Isso é um
+engano do usuário, e `Enum.IsDefined` o transforma no valor `Invalid`. Mais abaixo, o `switch` que monta o evento só
+conhece Approve e Deny e lança uma `ArgumentOutOfRangeException` para o resto. Hoje nada chega a essa linha. Ela dispararia
+se alguém acrescentasse um terceiro resultado ao enum e esquecesse o evento dele.
 :::
 
 ## A hora vem de fora {#the-time-comes-in-from-outside}

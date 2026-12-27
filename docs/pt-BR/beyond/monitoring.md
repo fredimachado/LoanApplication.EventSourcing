@@ -4,7 +4,7 @@
 Neste sistema, uma falha é quase sempre silenciosa. Nenhuma página quebra, nenhum erro chega ao visitante, os pedidos só
 param de andar. Então vigie o trabalho que espera: eventos que um worker não tratou, eventos estacionados e pedidos em
 análise manual que envelhecem. O exemplo tem logs, traces e health checks simples, mas nenhum alerta, e os health checks
-não enxergam a falha mais importante.
+não percebem eventos estacionados.
 :::
 
 ## Contar pastas, não luzes {#counting-folders-not-lights}
@@ -25,17 +25,17 @@ Esses números mostram todo tipo de problema, inclusive o que ninguém imaginou.
   ler do KurrentDB.
 - **Nada que chame uma pessoa.** Ninguém fica sabendo de um erro se não for olhar.
 
-::: warning Um worker saudável pode não estar fazendo nada
-Quando o KurrentDB reinicia, os dois workers perdem a assinatura e não assinam de novo. `/health` só pergunta "consigo ler
-do KurrentDB?", e logo a resposta volta a ser sim. O programa está de pé, a verificação está verde, e nenhum pedido recebe
-um score. [O que acontece quando uma parte falha](/pt-BR/operations/failures) descreve esse caso.
+::: warning Um worker saudável pode estar falhando em todos os eventos
+`/health` só pergunta "consigo ler do KurrentDB?". Suponha que uma versão nova do Credit Check não consiga mais ler os
+eventos guardados. Ela os [estaciona](/pt-BR/operations/parked-events) um depois do outro. O programa está de pé, a
+verificação está verde, e nenhum pedido recebe um score.
 :::
 
 ## Os números que importam {#the-numbers-that-matter}
 
 | Vigie | Por quê | Alerte quando |
 |---|---|---|
-| Conexões por grupo | Um worker que perdeu a assinatura não está conectado | Fica em 0 por alguns minutos |
+| Conexões por grupo | Um worker parado ou que não alcança o KurrentDB não está conectado | Fica em 0 por alguns minutos |
 | Eventos em espera por grupo | O worker está parado ou lento demais | Cresce por vários minutos |
 | Eventos estacionados por grupo | Cada um é um pedido que pode estar preso | Passa de 0 |
 | Idade do pedido mais antigo em análise manual | Um solicitante espera por uma pessoa | Passa do prazo do próprio banco |
@@ -116,13 +116,13 @@ onde muita gente consegue vê-las.
 ## Health checks que dizem a verdade {#health-checks-that-tell-the-truth}
 
 Um check de **readiness** responde "este programa consegue fazer o trabalho dele agora?", e um check de **liveness**
-responde "ele travou, e um reinício ajudaria?". Para um worker, "consigo ler do KurrentDB" não basta para nenhum dos dois.
-A resposta honesta é "estou com a assinatura ativa".
+responde "ele travou, e um reinício ajudaria?". Para um worker, "consigo ler do KurrentDB" não basta para o primeiro. A
+resposta honesta é "estou com a assinatura ativa, e os meus últimos eventos deram certo".
 
-Isso é fácil de acrescentar. O worker lembra se a assinatura está ativa, muda isso para falso em `SubscriptionDropped`, e
-um health check informa. Uma plataforma que reinicia programas não saudáveis passa então a consertar o worker sem uma
-pessoa. Melhor ainda, o worker [assina de novo sozinho](/pt-BR/operations/failures), e o check cobre os casos em que isso
-não funciona.
+Isso é fácil de acrescentar no laço que os dois workers compartilham. Ele lembraria quando a assinatura é confirmada,
+quando ela cai e quando um evento é estacionado, e um health check informaria isso. O worker já
+[assina de novo sozinho](/pt-BR/operations/failures) depois de uma queda de conexão. O check mostraria os momentos em que
+isso não funciona, e os momentos em que ele está conectado e mesmo assim não consegue fazer nada.
 
 Não deixe o check de liveness depender de o KurrentDB estar de pé. Se o KurrentDB fica fora por dez minutos, reiniciar a
 aplicação web várias vezes não ajuda. Só joga fora a lista que ela ainda poderia mostrar.
@@ -134,18 +134,19 @@ olhar, e o importante se perde. Para cada alerta, escreva o que ele significa e 
 curto:
 
 - Eventos estacionados: siga [Eventos estacionados](/pt-BR/operations/parked-events).
-- Nenhuma conexão, ou pedidos que ficam em **Submitted** ou **Credit checked**: reinicie o worker e depois descubra por
-  que ele perdeu a assinatura.
+- Nenhuma conexão, ou pedidos que ficam em **Submitted** ou **Credit checked**: confira se o worker e o KurrentDB estão
+  rodando e depois leia o log do worker. Um worker que está rodando se reconecta sozinho.
 - Pedido antigo em análise manual: avise a equipe de analistas, não quem cuida dos servidores.
 
-E vigie o log, mas não alerte a cada linha no nível Error. Os workers registram `Subscription Dropped` como erro até
-quando são parados de propósito.
+E vigie o log, mas não alerte a cada linha no nível Error. Quando o KurrentDB fica fora por um minuto, os workers e a
+aplicação web registram "dropped; resubscribing" a cada poucos segundos, e depois tudo continua sozinho. A linha que
+precisa de uma pessoa é "Failed to handle event".
 
 ## O que este projeto acrescentaria primeiro {#what-this-project-would-add-first}
 
 1. Um alerta sobre `kurrentdb_persistent_sub_connections` e `kurrentdb_persistent_sub_parked_messages`. Isso não precisa
    de código novo.
-2. Workers que assinam de novo, e um health check que saiba se a assinatura está ativa.
+2. Um health check que saiba se um worker está com a assinatura ativa e se os últimos eventos dele deram certo.
 3. A idade do pedido mais antigo sem decisão e sem encaminhamento, e do mais antigo em análise manual, como métricas.
 
 ## Saiba mais {#learn-more}

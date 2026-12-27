@@ -161,6 +161,7 @@ As verificações rodam na ordem desta tabela, e a primeira que falha dá a resp
 | 404 | Nenhum pedido tem esse id | Vazio |
 | 409 | O status não é `PendingManualReview` | `This application is no longer waiting for manual review.` |
 | 400 | `underwriter` ou `reason` falta ou está em branco | `Enter an underwriter name and a reason.` |
+| 400 | `decision` é um número que não quer dizer nada, como `7` | `Choose Approve or Deny.` |
 | 409 | O stream avançou desde que a lista foi atualizada | `This application changed while you were deciding. Refresh and try again.` |
 | 202 | O evento está guardado | O id do pedido |
 
@@ -174,9 +175,10 @@ O corpo do `202`:
 pode mostrar o status antigo. [Decisões manuais](/pt-BR/services/underwriting/manual-decision) acompanha a requisição pelo
 código.
 
-::: warning Atenção: um número que não é uma decisão
-`"decision": 7` passa pela verificação do JSON, porque o .NET aceita qualquer número para um enum. Se o pedido está esperando
-uma decisão e os dois textos estão preenchidos, a resposta é `500`, e não `400`. Nada é guardado.
+::: details Mais fundo: um número que não é uma decisão
+`"decision": 7` passa pela verificação do JSON, porque o .NET aceita qualquer número para um enum. Por isso, a regra das
+decisões manuais olha de novo, depois das suas outras verificações. É por isso que `7` para um pedido que não existe dá
+`404`, e não `400`.
 :::
 
 ## `POST /api/applications/simulate` {#post-api-applications-simulate}

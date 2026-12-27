@@ -79,8 +79,8 @@ have nothing to do here.
 Everything else in the browser is plain JavaScript, HTML and CSS. There is no framework and no build step.
 
 [LibMan](https://learn.microsoft.com/aspnet/core/client-side/libman/), a small tool from Microsoft, fetched the two copies.
-Its file [`libman.json`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Underwriting.WebApp/libman.json) asks for `@latest` for SignalR and not for a number. If you restore the files
-with LibMan, you may get a newer version than 8.0.7.
+Its file [`libman.json`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Underwriting.WebApp/libman.json) names an exact version of each, `@microsoft/signalr@8.0.7` and
+`three@0.187.0`. If you restore the files with LibMan, you get the same versions again.
 
 ## Tests
 

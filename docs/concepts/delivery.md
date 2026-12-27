@@ -2,8 +2,9 @@
 
 ::: tip In short
 A worker can receive the same event twice. That can't be avoided, so the work must be safe to repeat. In this sample a
-repeated event can't add a second score or a second decision, because KurrentDB refuses the append. This page follows
-one event through a crash, shows what is left behind, and explains why the parked events deserve a look.
+repeated event can't add a second score or a second decision, because KurrentDB refuses the append, and the worker takes
+the refusal as "already handled". This page follows one event through a crash, and explains why everything else that
+goes wrong is parked and needs a look.
 :::
 
 ## The courier who wants a signature
@@ -41,7 +42,16 @@ scores.
 
 ## One crash, step by step
 
-The interesting moment lies between these two lines of Credit Check:
+The interesting moment lies between these two lines, which both workers share:
+
+```csharp
+await handle(resolvedEvent, stoppingToken);
+await subscription.Ack(resolvedEvent);
+```
+
+[Source](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs)
+
+In Credit Check, `handle` is the method `CheckCreditScore`, and storing the score is nearly the last thing it does:
 
 ```csharp
 await _kurrentDBClient.AppendToStreamAsync(
@@ -49,13 +59,12 @@ await _kurrentDBClient.AppendToStreamAsync(
     StreamState.StreamRevision(resolvedEvent.Event.EventNumber),
     [creditChecked.Serialize()],
     cancellationToken: cancellationToken);
-
-await subscription.Ack(resolvedEvent);
 ```
 
 [Source](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs)
 
-If the program stops right between them, the score is stored but KurrentDB doesn't know that the event is done.
+If the program stops after this append and before the ack, the score is stored but KurrentDB doesn't know that the event
+is done.
 
 ```mermaid
 sequenceDiagram
@@ -70,7 +79,7 @@ sequenceDiagram
   G->>C: LoanRequested, number 0, again
   C->>S: Append CreditChecked, score 2, expect 0
   S-->>C: Refused, the stream is at 1 or later
-  C->>G: Nack, park this event
+  C->>G: Ack, already handled
 ```
 
 1. Credit Check gets `LoanRequested`, which is number 0 in its stream. It draws a score, 6, and appends `CreditChecked`
@@ -81,36 +90,63 @@ sequenceDiagram
    new score, perhaps 2.
 5. It appends with "expect 0" again. The stream is at 1, or already further. KurrentDB
    [refuses](/concepts/concurrency), and the client throws a `WrongExpectedVersionException`.
-6. The `catch` block logs the error and parks the event. The group goes on to the next one.
+6. The worker catches this exception, logs that the event was already handled, and acknowledges it. The group goes on to
+   the next one.
 
 The history of the application is untouched. It has one request, one score and one answer from the rules, as if the
 crash had never happened. The score of 2 was never stored, so nobody can act on it.
 
 An operation that you can repeat without changing the result again is called **idempotent**. The append with an expected
-revision isn't quite that, because the second try ends in an error, but the stream ends up the same.
+revision isn't quite that, because the second try ends in an exception, but the stream ends up the same. The worker as a
+whole is idempotent, because it knows what that exception means.
 
 ## What the crash leaves behind
 
-The application is fine, but the event leaves traces that look like trouble:
+One line in the log, and nothing that needs a person:
 
-- **A parked event** in the group `credit-check`. Its reason starts with "Client explicitly NAK'ed message." and then
-  says "Append failed due to WrongExpectedVersion", with the stream, the version it expected and the actual one.
-- **An error in the log:** "Failed to check credit for", with the application's id.
-- **A misleading line** just before it: "Credit checked for ... with score '2'". The code writes this line before the
-  append, so the log shows a score that was never stored. When the log and the stream disagree, believe the stream.
+```text
+Event 0 in 'loanRequest-0f9c…' was already handled.
+```
 
-Replaying this parked event doesn't clear it. It is refused again and parked again. You can leave it where it is, or
-[clear the parked events](/operations/parked-events) once you have looked at all of them.
+It is an information line, not an error. This is the code behind it:
+
+```csharp
+catch (WrongExpectedVersionException)
+{
+    // The answer to this event is already in the stream, so this is a second delivery.
+    logger.LogInformation("Event {EventNumber} in '{StreamId}' was already handled.",
+        source.EventNumber, source.EventStreamId);
+    await subscription.Ack(resolvedEvent);
+}
+```
+
+[Source](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs)
+
+The score of 2 doesn't show up anywhere. Credit Check writes "Credit checked for ... with score" only after the append,
+so every score in its log is also in the stream.
+
+::: details When is a conflict really a repeat?
+The worker doesn't look into the stream. It concludes: "the stream has moved past this event, so somebody has answered
+it already". That is right only while each step can be followed by nothing but the next step, and in this process it is
+so. Only Credit Check appends after `LoanRequested`, and only Decision Engine appends after `CreditChecked`.
+
+In a process where another event could slip in between, the conclusion would be wrong: the event would be acknowledged,
+and the work would never be done. There, read the stream first and check that the answer is really in it.
+[Optimistic concurrency](/concepts/concurrency) comes back to this.
+:::
 
 ## Why the parked events deserve a look
 
-The `catch` in both workers catches every exception and always does the same:
+A second `catch` takes every other exception and always does the same:
 
 ```csharp
-catch (Exception exception)
+catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
 {
-    _logger.LogError(exception, "Failed to check credit for '{EventId}'.", @event?.Id);
-    await subscription.Nack(PersistentSubscriptionNakEventAction.Park, exception.Message, resolvedEvent);
+    logger.LogError(exception,
+        "Failed to handle event {EventNumber} in '{StreamId}'; parking it.",
+        source.EventNumber, source.EventStreamId);
+    await subscription.Nack(
+        PersistentSubscriptionNakEventAction.Park, exception.Message, resolvedEvent);
 }
 ```
 
@@ -119,16 +155,18 @@ different things into the same box:
 
 | Why it was parked | The application | What it needs |
 |---|---|---|
-| A repeat of work already done | Has moved on | Nothing |
 | The event couldn't be read | Stuck | A fix in the code, then a replay |
-| The append failed for another reason, such as a timeout | Stuck | A replay |
+| The append failed, for example with a timeout | Usually stuck | A replay |
 
-The third row is worth knowing. There is no second try. If KurrentDB is too busy for one append, the event is parked at
-once, and the application stays at Submitted or CreditChecked until a person replays it. Nothing on the web page says
+The second row is worth knowing. There is no second try. If KurrentDB is too busy for one append, the event is parked at
+once, and the application stays at Submitted or Credit checked until a person replays it. Nothing on the web page says
 that it is stuck.
 
-So a parked event is a question, "was this work done?", and the application's own stream has the answer. If
-`CreditChecked` is there, the work was done. If the stream ends with `LoanRequested`, it wasn't.
+If KurrentDB is gone altogether, nothing gets parked. The nack can't get through either, so the worker connects again as
+soon as it can, and the event comes again.
+
+So a parked event is a question, "was this work done?", and the application's own stream has the answer. If the stream
+ends with `LoanRequested`, it wasn't. If `CreditChecked` is there, it was, and a replay does no harm.
 [Parked events](/operations/parked-events) shows where to look and how to replay.
 
 ::: details If the append timed out, was it stored or not?
@@ -141,21 +179,8 @@ If it wasn't, the second goes in.
 
 ## How to make it tidier
 
-Three changes would separate the harmless from the serious. None of them is in the repository, which keeps its workers
-as short as possible.
-
-**Treat a conflict as done.** If the stream has moved past this event, somebody has answered it already:
-
-```csharp
-// Not in the repository.
-catch (WrongExpectedVersionException)
-{
-    await subscription.Ack(resolvedEvent);
-}
-```
-
-This is right only while each step can be followed by nothing but the next step. In a process with other events, read
-the stream first and check that the answer is really there.
+Two changes would leave less for a person to do. Neither is in the repository, which keeps its workers as short as
+possible.
 
 **Retry before you park.** For any other error, `PersistentSubscriptionNakEventAction.Retry` asks KurrentDB to send the
 event again. After 10 retries KurrentDB parks it by itself. Then a short problem heals without a person, and what is

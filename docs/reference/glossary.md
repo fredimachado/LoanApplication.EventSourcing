@@ -173,8 +173,8 @@ The tool that runs [containers](#container). [docker.com](https://www.docker.com
 [What to install](/run/prerequisites).
 
 ### Dropped subscription
-A subscription that ended because the connection broke or KurrentDB stopped. In this sample: the web app subscribes
-again by itself, and the two workers need a restart. See [What happens when a part fails](/operations/failures).
+A subscription that ended because the connection broke or KurrentDB stopped. In this sample: the web app and both workers
+subscribe again by themselves. See [What happens when a part fails](/operations/failures).
 
 ## E
 
@@ -243,8 +243,8 @@ name contains it without dashes. [Wikipedia](https://en.wikipedia.org/wiki/Unive
 ## H
 
 ### Handler
-The method that is called for each event a program receives. In this sample: `EventAppeared` in both workers. See
-[Credit Check](/services/credit-check).
+The method that is called for each event a program receives. In this sample: `CheckCreditScore` in Credit Check and
+`DecideOnCreditScore` in the Decision Engine. See [Credit Check](/services/credit-check).
 
 ### Health check
 A small request that asks a program whether it is well. In this sample: `/health` also checks that the program can reach
@@ -441,8 +441,8 @@ A return value that says which of several outcomes happened, instead of throwing
 sample: `ManualDecisionResult`. See [Rules as plain functions](/concepts/business-rules).
 
 ### Retry
-To try again after a failure. In this sample: the web app's subscription does, and the workers do not. They park the
-event at the first error. [Microsoft Learn](https://learn.microsoft.com/azure/architecture/patterns/retry). See
+To try again after a failure. In this sample: a subscription that dropped is tried again every two seconds. An event that
+fails is not tried again. The worker parks it at the first error. [Microsoft Learn](https://learn.microsoft.com/azure/architecture/patterns/retry). See
 [Duplicates, retries and parking](/concepts/delivery).
 
 ### Revision

@@ -22,6 +22,10 @@ public static class ManualDecision
         if (string.IsNullOrWhiteSpace(underwriter) || string.IsNullOrWhiteSpace(reason))
             return new ManualDecisionResult.Invalid("Enter an underwriter name and a reason.");
 
+        // JSON may carry any number for an enum, so 7 gets this far.
+        if (!Enum.IsDefined(outcome))
+            return new ManualDecisionResult.Invalid("Choose Approve or Deny.");
+
         var responsible = underwriter.Trim();
         var decisionReason = reason.Trim();
         IEvent decision = outcome switch

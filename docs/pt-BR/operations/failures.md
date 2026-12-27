@@ -3,7 +3,7 @@
 ::: tip Em resumo
 Nenhum programa deste exemplo chama outro, então um programa parado não quebra o resto. O trabalho dele espera no
 KurrentDB, o banco de dados que guarda os eventos, e continua quando o programa volta. O próprio KurrentDB é a exceção.
-Quando ele para, nada pode ser gravado, e os dois workers não se reconectam sozinhos depois: você precisa reiniciá-los.
+Enquanto ele está fora, nada pode ser gravado. Quando ele volta, todos os programas que leem dele se reconectam sozinhos.
 :::
 
 ## Quando uma mesa fica vazia {#when-a-desk-is-empty}
@@ -24,7 +24,7 @@ Se a sala do arquivo está trancada, todo mundo para. A sala do arquivo deste ex
 | Decision Engine | Tudo antes da decisão | Pedidos ficam em **Credit checked** | Inicie. Ele dá conta da pilha |
 | Underwriting | Scores e decisões automáticas | Pedidos em análise manual e tudo o que está na tela | Inicie. Ele lê todos os eventos de novo |
 | Automated Applicants | Todo o resto | Nada | Nada a recuperar |
-| KurrentDB | Ler a página como estava | Tudo o que grava | `docker start`, depois **reinicie os dois workers** |
+| KurrentDB | Ler a página como estava | Tudo o que grava | `docker start`. Os outros programas se reconectam sozinhos |
 
 Você pode experimentar cada caso com os exercícios de [Quebre você mesmo](/pt-BR/run/break-it).
 
@@ -102,107 +102,82 @@ docker start eventstore-<code>
 acontece.
 :::
 
-### Os workers não voltam sozinhos {#the-workers-do-not-come-back-by-themselves}
+### Os workers voltam sozinhos {#the-workers-come-back-by-themselves}
 
-A aplicação web lê dentro de um laço. Quando a assinatura dela falha, ela registra "dropped; resubscribing" no log,
-espera dois segundos e recomeça da última posição que viu. Ela se recupera sem ajuda.
-
-Os dois workers não têm laço. Quando a assinatura deles termina, o cliente do KurrentDB chama este método uma vez:
+Os dois workers e a aplicação web leem dentro de um laço. Quando uma assinatura falha, o programa registra o erro no log,
+espera dois segundos e assina de novo. Nos workers, o laço termina assim:
 
 ```csharp
-private void SubscriptionDropped(PersistentSubscription subscription,
-    SubscriptionDroppedReason reason, Exception? exception)
-{
-    _logger.LogError(exception,
-        "Subscription Dropped for '{EventStoreStream}' with reason '{SubscriptionDroppedReason}'.",
-        subscription.SubscriptionId, reason);
+    catch (Exception exception)
+    {
+        logger.LogError(exception,
+            "Subscription to '{StreamName}' in group '{GroupName}' dropped; resubscribing.",
+            streamName, groupName);
+    }
+
+    await Task.Delay(RetryDelay, stoppingToken);
 }
 ```
 
-[Código](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs)
+[Código](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs)
 
-Ele escreve uma linha de log e mais nada. O cliente não assina de novo, e o programa continua rodando sem trabalho para
-fazer. Ele até parece saudável. `/health` verifica se o programa consegue ler do KurrentDB, então responde `503`
-enquanto o KurrentDB está fora e volta ao normal assim que ele retorna. Os únicos sinais que restam são a linha de log e
-os pedidos que já não andam.
+Enquanto o KurrentDB está fora, você vê esse erro de novo a cada poucos segundos, no **credit-check**, no
+**decision-engine** e no **underwriting**. Quando o KurrentDB responde, cada um registra que está assinando, e o trabalho
+continua de onde parou. Os workers seguem da posição do seu grupo, a aplicação web da última posição que viu. Os pedidos
+que estavam parados em **Submitted** ou **Credit checked** recebem o próximo passo. Você não precisa reiniciar nada.
 
-::: warning Depois que o KurrentDB ficou fora
-Reinicie o **credit-check** e o **decision-engine**, por exemplo com **Restart** no menu **...** da linha de cada um no
-painel do Aspire. Até você fazer isso, os pedidos novos ficam em **Submitted**.
-:::
+`/health` verifica se o programa consegue ler do KurrentDB. Ele responde `503` enquanto o KurrentDB está fora e volta ao
+normal assim que ele retorna.
 
-Este é o ponto mais fraco do exemplo. Ele mantém os workers curtos o bastante para ler de uma vez só, e há uma pessoa
-olhando. Num sistema de verdade, o worker deveria assinar de novo sozinho.
+::: details Mais fundo: o evento que um worker estava tratando
+A conexão pode cair enquanto um worker trata um evento. O que acontece então depende de até onde ele chegou:
 
-::: details Mais fundo: um worker que assina de novo
-**Não foi construído.** A biblioteca do cliente também oferece `SubscribeToStream`, que devolve as mensagens como uma
-sequência que você lê num laço. Um worker poderia então ter a mesma forma do
-[`UnderwritingService`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Underwriting.WebApp/UnderwritingService.cs) da aplicação web:
+- **O resultado ainda não estava guardado.** A gravação falha. O worker tenta estacionar o evento, mas isso também precisa
+  do KurrentDB, então falha também, e a assinatura cai. Depois da reconexão, o evento é entregue de novo e tratado.
+- **O resultado estava guardado, mas o ack se perdeu.** O evento também é entregue de novo. Desta vez o KurrentDB recusa a
+  gravação, porque o resultado já está lá, e o worker registra "was already handled" no log.
 
-```csharp
-while (!stoppingToken.IsCancellationRequested)
-{
-    try
-    {
-        await using var subscription = _subscriptionsClient.SubscribeToStream(
-            StreamName, GroupName, cancellationToken: stoppingToken);
-
-        await foreach (var message in subscription.Messages.WithCancellation(stoppingToken))
-        {
-            if (message is PersistentSubscriptionMessage.Event(var resolvedEvent, _))
-                await Handle(subscription, resolvedEvent, stoppingToken);
-        }
-    }
-    catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
-    {
-        _logger.LogError(exception, "Subscription to '{StreamName}' dropped.", StreamName);
-    }
-
-    await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
-}
-```
-
-`Handle` representa o código que hoje está em `EventAppeared`. A alternativa menor é parar o programa inteiro a partir
-de `SubscriptionDropped` e deixar que quem o executa o inicie de novo. O Aspire não faz isso na sua máquina.
+Há um caso no meio. Se só a gravação falha, por exemplo porque o KurrentDB esteve ocupado demais por um instante,
+estacionar funciona. O evento então fica [estacionado](/pt-BR/operations/parked-events) depois dessa única tentativa,
+embora não haja nada de errado com ele, e espera até alguém o reenviar.
 :::
 
 ### O que o grupo lembra depois de um reinício {#what-the-group-remembers-after-a-restart}
 
 Um grupo não salva a sua posição depois de cada evento. Com as configurações padrão que o exemplo usa, o KurrentDB grava
-um **checkpoint**, a posição salva, só depois de pelo menos 10 eventos tratados. Isso traz dois casos extremos quando o
-KurrentDB reinicia:
+um **checkpoint**, a posição salva, só depois de pelo menos 10 eventos tratados. Então, quando o KurrentDB reinicia, um
+grupo pode voltar um pouco:
 
-- **Existe um checkpoint.** Os eventos tratados depois dele, até uns 9, são entregues de novo. A gravação do worker
-  falha, porque cada um desses pedidos já tem o próximo evento, e o evento fica
-  [estacionado](/pt-BR/operations/parked-events), ou seja, posto de lado. É ruído, não estrago.
+- **Existe um checkpoint.** Os eventos tratados depois dele, até uns 9, são entregues de novo.
 - **Ainda não existe checkpoint**, porque menos de 10 eventos foram tratados desde que o grupo foi criado. O grupo
-  recomeça onde um grupo novo começa, que por padrão é o **fim** do stream. Um evento que ainda esperava é pulado, e o
-  pedido dele fica onde estava.
+  recomeça onde um grupo novo começa, no primeiro evento, e todos os eventos são entregues de novo.
+
+Nada se perde e nada acontece duas vezes. Cada um desses pedidos já tem o próximo evento, então o KurrentDB recusa a
+gravação do worker. O worker registra "Event 0 in 'loanRequest-…' was already handled." no log e segue em frente. Uma
+fileira dessas linhas depois de um reinício é normal.
 
 ## O primeiro início de um worker {#a-worker-s-first-start}
 
-O mesmo padrão importa logo na primeira execução. Um grupo novo só lê eventos que chegam depois que ele foi criado. Os
-quatro programas iniciam assim que o KurrentDB está pronto, e o Automated Applicants grava o primeiro pedido na hora. Se
-essa gravação chega antes de o Credit Check criar o seu grupo, nenhum worker chega a ver o pedido, e ele fica em
-**Submitted**.
+Os quatro programas iniciam assim que o KurrentDB está pronto, e o Automated Applicants grava o primeiro pedido na hora.
+Essa gravação pode chegar antes de o Credit Check criar o seu grupo. Não faz diferença, porque um grupo novo começa no
+primeiro evento do seu stream, e não no momento em que foi criado. O código pede isso com
+`startFrom: StreamPosition.Start`. [Assinaturas persistentes](/pt-BR/concepts/persistent-subscriptions) trata das
+configurações.
 
-Passar `startFrom: StreamPosition.Start` para `PersistentSubscriptionSettings` fecharia essa brecha para grupos novos.
-[Assinaturas persistentes](/pt-BR/concepts/persistent-subscriptions) trata das configurações.
-
-Se o KurrentDB está totalmente inacessível quando um worker inicia, a criação do grupo falha e o programa para com um
-erro.
+Se o KurrentDB está totalmente inacessível quando um worker inicia, a criação do grupo falha. O worker registra o erro no
+log e tenta de novo a cada dois segundos, no mesmo laço de cima, até o KurrentDB responder.
 
 ## Uma queda entre dois passos {#a-crash-between-two-steps}
 
 Para cada evento, um worker faz duas coisas: grava o resultado e depois diz "pronto" ao KurrentDB, o **ack**. Ele pode
 parar entre as duas. O KurrentDB entrega o evento de novo, e o worker calcula um novo score sorteado. Mas ele grava com
 a condição "só se o pedido ainda estiver na versão que eu li". Já não está, então o KurrentDB recusa a gravação e o
-pedido fica com o primeiro score. O evento repetido é estacionado.
+pedido fica com o primeiro score. O worker vê a recusa, registra no log que o evento já foi tratado e o confirma.
 
 <div class="deeper">
 
 **Para ir mais fundo:** [Duplicatas, novas tentativas e estacionamento](/pt-BR/concepts/delivery) acompanha esse caso
-passo a passo, e [O que vigiar em produção](/pt-BR/beyond/monitoring) diz como notar um worker ocioso antes que um
+passo a passo, e [O que vigiar em produção](/pt-BR/beyond/monitoring) diz como notar um pedido parado antes que um
 cliente note.
 
 </div>

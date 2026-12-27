@@ -161,6 +161,7 @@ The checks run in the order of this table, and the first that fails gives the an
 | 404 | No application has this id | Empty |
 | 409 | The status is not `PendingManualReview` | `This application is no longer waiting for manual review.` |
 | 400 | `underwriter` or `reason` is missing or blank | `Enter an underwriter name and a reason.` |
+| 400 | `decision` is a number that stands for nothing, such as `7` | `Choose Approve or Deny.` |
 | 409 | The stream has moved on since the list was updated | `This application changed while you were deciding. Refresh and try again.` |
 | 202 | The event is stored | The application's id |
 
@@ -173,9 +174,9 @@ The body of the `202`:
 `202` means that the event is in KurrentDB. The list follows a moment later, so a `GET` right after it can still show the
 old status. [Manual decisions](/services/underwriting/manual-decision) follows the request through the code.
 
-::: warning A number that is no decision
-`"decision": 7` passes the JSON check, because .NET accepts any number for an enum. If the application is waiting for a
-decision and both texts are filled in, the answer is `500` and not `400`. Nothing is stored.
+::: details Deeper: a number that is no decision
+`"decision": 7` passes the JSON check, because .NET accepts any number for an enum. So the rule for manual decisions looks
+again, after its other checks. That is why `7` for an application that nobody has gives `404`, and not `400`.
 :::
 
 ## `POST /api/applications/simulate`

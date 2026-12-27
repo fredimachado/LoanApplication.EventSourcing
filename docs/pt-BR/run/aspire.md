@@ -76,18 +76,12 @@ flowchart TB
 4. O `automated-applicants` envia os seus quatro pedidos, um por segundo, e para. A linha dele então diz que ele
    terminou, e é isso mesmo que ela deve dizer.
 
-Os programas não precisam de uma ordem. Um pedido enviado antes de o Credit Check estar no ar espera no KurrentDB. Há
-uma exceção, na primeiríssima vez.
+Os programas não precisam de uma ordem. Um pedido enviado antes de o Credit Check estar no ar espera no KurrentDB.
 
-::: warning A primeira subida pode deixar um pedido para trás
-O Credit Check e o Decision Engine criam, cada um, a sua lista de tarefas no KurrentDB, uma
-[assinatura persistente](/pt-BR/concepts/persistent-subscriptions), na primeira vez que iniciam. Uma lista nova começa
-no fim do stream, então só cobre os eventos guardados depois desse momento. O Automated Applicants inicia no mesmo
-instante. Se ele guardar o pedido de Alice Spencer antes de o Credit Check ter criado a lista, ninguém nunca dá um
-score a esse pedido, e ele fica em **Submitted**.
-
-Isso só pode acontecer enquanto o KurrentDB está vazio. Nas próximas vezes as listas já existem e não perdem nada.
-:::
+Isso vale até na primeiríssima vez. Nela, o Credit Check e o Decision Engine criam, cada um, a sua lista de tarefas no
+KurrentDB, uma [assinatura persistente](/pt-BR/concepts/persistent-subscriptions). O Automated Applicants inicia no mesmo
+instante e pode guardar o pedido de Alice Spencer antes de o Credit Check criar a lista. O pedido não se perde, porque uma
+lista nova começa no primeiro evento do seu stream, e não no momento em que foi criada.
 
 ## O painel {#the-dashboard}
 

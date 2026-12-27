@@ -52,7 +52,8 @@ builder.AddDotnetProject("credit-check", "../LoanApplication.EventSourcing.Credi
 Nenhum programa tem um endereço escrito nas próprias configurações.
 
 **`WaitFor`** segura o programa até o KurrentDB responder ao health check. Um contêiner que iniciou ainda não é um banco de
-dados pronto, e os workers parariam com um erro se chegassem cedo demais.
+dados pronto. O Automated Applicants pararia com um erro se chegasse cedo demais. Os outros três registrariam erros no log
+e tentariam de novo até o banco de dados responder.
 
 ```mermaid
 flowchart TB
@@ -72,11 +73,11 @@ flowchart TB
 ::: details O que a ordem não promete
 Os quatro programas esperam pelo KurrentDB, e não uns pelos outros. Todos iniciam mais ou menos no mesmo momento. Num banco
 de dados vazio, o Automated Applicants pode gravar o primeiro pedido antes de o Credit Check criar o seu grupo de
-assinatura. Um pedido desses nunca recebe score. [Assinaturas persistentes](/pt-BR/concepts/persistent-subscriptions)
-explica por quê.
+assinatura.
 
-Um `.WaitFor(creditCheck)` nos solicitantes não fecharia a brecha por completo. Por padrão, ele espera até o programa estar
-rodando, e o grupo é criado um instante depois disso.
+Isso não faz mal, porque um grupo novo começa no primeiro evento do seu stream.
+[Assinaturas persistentes](/pt-BR/concepts/persistent-subscriptions) explica essa configuração. Então os solicitantes não
+precisam de um `.WaitFor(creditCheck)`. O código dos workers faz com que a ordem não importe.
 :::
 
 ::: details Persistente, mas não um volume
@@ -136,8 +137,8 @@ web e os dois workers.
 
 A verificação do KurrentDB vem do pacote que fornece o cliente, não dos service defaults. Ela lê um evento do log global.
 
-`/health` diz menos do que o nome sugere. Um worker cuja assinatura caiu ainda responde **Healthy**, e a aplicação web também,
-enquanto lê o histórico. A resposta quer dizer "estou rodando e alcanço o banco de dados". Não quer dizer "os eventos estão
+`/health` diz menos do que o nome sugere. Um worker que estaciona todos os eventos ainda responde **Healthy**, e a aplicação
+web também, enquanto lê o histórico. A resposta quer dizer "estou rodando e alcanço o banco de dados". Não quer dizer "os eventos estão
 sendo tratados". [O que vigiar em produção](/pt-BR/beyond/monitoring) acrescenta verificações que dizem isso.
 
 Neste AppHost, nada consulta esses endereços. O painel mostra um programa como rodando porque o processo dele está rodando.

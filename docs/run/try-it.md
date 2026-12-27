@@ -27,8 +27,8 @@ Diana Prince, asking for $10,000, $15,000, $20,000 and $25,000. By the time you 
   yet.
 - The most recently changed application is always first.
 
-If Alice Spencer stays at **Submitted**, you have met a race that can happen on the very first start.
-[Run with Aspire](/run/aspire#what-starts-and-in-what-order) explains it. The next steps work all the same.
+An application that still says **Submitted** is waiting for its turn. Give it a few seconds. It doesn't matter which of
+the programs was up first, as [Run with Aspire](/run/aspire#what-starts-and-in-what-order) explains.
 
 ## 2. Submit an application
 

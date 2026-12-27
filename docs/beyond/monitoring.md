@@ -3,7 +3,7 @@
 ::: tip In short
 In this system a failure is mostly quiet. No page breaks, no error reaches the visitor, applications just stop moving.
 So watch for work that waits: events a worker has not handled, parked events, and referrals that get old. The sample has
-logs, traces and simple health checks, but no alerts, and its health checks miss the most important failure.
+logs, traces and simple health checks, but no alerts, and its health checks do not notice parked events.
 :::
 
 ## Counting folders, not lights
@@ -23,17 +23,17 @@ tray? These numbers show every kind of trouble, also the kind nobody thought of.
   read.
 - **Nothing that calls a person.** Nobody hears about an error unless they look.
 
-::: warning A healthy worker can be doing nothing
-When KurrentDB restarts, both workers lose their subscription and do not subscribe again. `/health` only asks "can I read
-from KurrentDB?", and soon the answer is yes again. The program is up, the check is green, and no application gets a
-score. [What happens when a part fails](/operations/failures) describes this case.
+::: warning A healthy worker can be failing on every event
+`/health` only asks "can I read from KurrentDB?". Suppose a new version of Credit Check cannot read the stored events any
+more. It [parks](/operations/parked-events) them one after the other. The program is up, the check is green, and no
+application gets a score.
 :::
 
 ## The numbers that matter
 
 | Watch | Why | Alert when |
 |---|---|---|
-| Connections per group | A worker that lost its subscription is not connected | It is 0 for a few minutes |
+| Connections per group | A worker that is stopped or cannot reach KurrentDB is not connected | It is 0 for a few minutes |
 | Events waiting per group | The worker is stopped or too slow | It grows for several minutes |
 | Parked events per group | Each one is an application that may be stuck | It is above 0 |
 | Age of the oldest open referral | An applicant waits for a person | It passes the bank's own limit |
@@ -114,13 +114,13 @@ where many people can see them.
 ## Health checks that tell the truth
 
 A **readiness** check answers "can this program do its job right now?", and a **liveness** check answers "is it stuck, so
-that a restart would help?". For a worker, "I can read from KurrentDB" is not enough for either. The honest answer is "I
-am subscribed".
+that a restart would help?". For a worker, "I can read from KurrentDB" is not enough for the first one. The honest answer
+is "I am subscribed, and my last events went through".
 
-That is easy to add. The worker remembers whether its subscription is active, sets it to false in `SubscriptionDropped`,
-and a health check reports it. A platform that restarts unhealthy programs then repairs the worker without a person.
-Better still, the worker [subscribes again by itself](/operations/failures), and the check covers the cases where that
-does not work.
+That is easy to add in the loop that both workers share. It would remember when the subscription is confirmed, when it
+drops and when an event is parked, and a health check would report it. The worker already
+[subscribes again by itself](/operations/failures) after a dropped connection. The check would show the times when that
+does not work, and the times when it is connected and still gets nothing done.
 
 Do not let the liveness check depend on KurrentDB being up. If KurrentDB is down for ten minutes, restarting the web app
 again and again does not help. It only throws away the list it could still have shown.
@@ -132,18 +132,19 @@ the important one gets lost. For each alert, write down what it means and what t
 short:
 
 - Parked events: follow [Parked events](/operations/parked-events).
-- No connection, or applications stay **Submitted** or **Credit checked**: restart the worker, then find out why it lost
-  its subscription.
+- No connection, or applications stay **Submitted** or **Credit checked**: check that the worker and KurrentDB are
+  running, then read the worker's log. A worker that runs connects again by itself.
 - Old referral: tell the underwriting team, not the people who run the servers.
 
-And watch the log, but do not alert on every line at the Error level. The workers log `Subscription Dropped` as an error
-even when they are stopped on purpose.
+And watch the log, but do not alert on every line at the Error level. When KurrentDB is away for a minute, the workers and
+the web app log "dropped; resubscribing" every few seconds, and then everything goes on by itself. "Failed to handle
+event" is the line that needs a person.
 
 ## What this project would add first
 
 1. An alert on `kurrentdb_persistent_sub_connections` and `kurrentdb_persistent_sub_parked_messages`. This needs no new
    code.
-2. Workers that subscribe again, and a health check that knows whether they are subscribed.
+2. A health check that knows whether a worker is subscribed and whether its last events went through.
 3. The age of the oldest application without a decision or a referral, and of the oldest referral, as metrics.
 
 ## Learn more

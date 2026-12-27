@@ -63,16 +63,16 @@ liga para a Cloudflare de dentro para fora, e os pedidos dos visitantes voltam p
 
 ::: details Mais fundo: o que muda em relação ao Aspire
 - **Ordem.** O Aspire sobe os quatro programas juntos, assim que o KurrentDB está saudável. Aqui o `depends_on` faz o
-  Automated Applicants esperar até os dois workers estarem de pé. Isso importa: o grupo de assinatura de um worker começa
-  no fim do stream, então um pedido enviado antes de o grupo existir nunca é atendido.
-  [Assinaturas persistentes](/pt-BR/concepts/persistent-subscriptions) explica isso.
+  Automated Applicants esperar até os dois workers estarem de pé, então o primeiro pedido recebe o score na hora. Sem isso,
+  nada se perderia: um grupo de assinatura novo começa no primeiro evento do seu stream, como explica
+  [Assinaturas persistentes](/pt-BR/concepts/persistent-subscriptions).
 - **Dados.** O `kurrentdb` está marcado com `stateful: true` e guarda os eventos num volume com nome. O Kedgr nunca troca
   o contêiner dele por conta própria. No Aspire, um contêiner novo começa vazio.
 - **String de conexão.** Cada programa recebe `ConnectionStrings__eventstore` do manifesto, com o valor
   `kurrentdb://eventstore:2113?tls=false`. No Aspire, quem a define é o `WithReference`.
-- **Saúde.** O Kedgr chama `/health` em cada app de imagem a cada dez segundos. Como na sua máquina, um worker que perdeu
-  a assinatura continua respondendo que está saudável.
-  [O que acontece quando uma parte falha](/pt-BR/operations/failures) mostra o motivo.
+- **Saúde.** O Kedgr chama `/health` em cada app de imagem a cada dez segundos. Como na sua máquina, uma resposta saudável
+  só quer dizer que o KurrentDB pode ser alcançado. Ela não diz nada sobre
+  [eventos estacionados](/pt-BR/operations/parked-events).
 - **Traces.** O manifesto não define um endereço para a telemetria, então os logs vão para o Docker e os traces não vão
   para lugar nenhum. [O que vigiar em produção](/pt-BR/beyond/monitoring) diz o que acrescentar.
 :::
@@ -236,11 +236,11 @@ kedgr restart automated-applicants -e dev
 kedgr logs decision-engine -e dev --follow
 ```
 
-**Depois que o KurrentDB reiniciar,** reinicie também os dois workers. Eles não assinam de novo sozinhos:
+**Depois que o KurrentDB reiniciar,** você não precisa fazer nada. Os workers e a aplicação web assinam de novo sozinhos.
+O log de um worker mostra isso, com "dropped; resubscribing" enquanto o KurrentDB estava fora e "Subscribed to" depois:
 
 ```sh
-kedgr restart credit-check -e dev
-kedgr restart decision-engine -e dev
+kedgr logs credit-check -e dev
 ```
 
 **Remover tudo.** Isto apaga também os eventos. O `--dry-run` mostra o plano antes:

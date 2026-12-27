@@ -63,15 +63,15 @@ connector calls Cloudflare from the inside, and visitors' requests come back ove
 
 ::: details Deeper: how this differs from Aspire
 - **Order.** Aspire starts the four programs together, as soon as KurrentDB is healthy. Here `depends_on` makes Automated
-  Applicants wait until both workers are up. That matters: a worker's subscription group starts at the end of its stream,
-  so an application submitted before the group exists is never picked up.
-  [Persistent subscriptions](/concepts/persistent-subscriptions) explains it.
+  Applicants wait until both workers are up, so the first application is scored at once. Nothing would be lost without
+  it: a worker's new subscription group begins at the first event of its stream, as
+  [Persistent subscriptions](/concepts/persistent-subscriptions) explains.
 - **Data.** `kurrentdb` is marked `stateful: true` and keeps its events in a named volume. Kedgr never replaces its
   container on its own. Under Aspire, a new container starts empty.
 - **Connection string.** Each program gets `ConnectionStrings__eventstore` from the manifest, with the value
   `kurrentdb://eventstore:2113?tls=false`. Under Aspire, `WithReference` sets it.
-- **Health.** Each image app is asked for `/health` every ten seconds. As on your machine, a worker that lost its
-  subscription still answers that it is healthy. [What happens when a part fails](/operations/failures) shows why.
+- **Health.** Each image app is asked for `/health` every ten seconds. As on your machine, a healthy answer only means
+  that KurrentDB can be reached. It says nothing about [parked events](/operations/parked-events).
 - **Traces.** The manifest sets no address for telemetry, so logs go to Docker and traces go nowhere.
   [What to watch in production](/beyond/monitoring) says what to add.
 :::
@@ -233,11 +233,11 @@ kedgr restart automated-applicants -e dev
 kedgr logs decision-engine -e dev --follow
 ```
 
-**After KurrentDB restarted,** restart both workers too. They don't subscribe again by themselves:
+**After KurrentDB restarted,** you don't have to do anything. The workers and the web app subscribe again by themselves.
+The log of a worker shows it, with "dropped; resubscribing" while KurrentDB was away and "Subscribed to" afterwards:
 
 ```sh
-kedgr restart credit-check -e dev
-kedgr restart decision-engine -e dev
+kedgr logs credit-check -e dev
 ```
 
 **Remove everything.** This deletes the events as well. `--dry-run` shows the plan first:

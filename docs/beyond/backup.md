@@ -68,8 +68,8 @@ docker run --rm --volumes-from <kurrentdb container> -v "$PWD/backup:/backup" \
 docker start <kurrentdb container>
 ```
 
-Applications cannot be submitted or decided during those minutes. And in this sample there is a second step: after
-KurrentDB was stopped, [restart both workers](/operations/failures), because they do not subscribe again by themselves.
+Applications cannot be submitted or decided during those minutes. Nothing else needs a restart afterwards. The workers and
+the web app try again every two seconds and [go on by themselves](/operations/failures) when KurrentDB is back.
 
 Then copy the file to another machine. A backup on the same disk helps against mistakes, not against a broken disk.
 
@@ -118,8 +118,8 @@ The connection string would list all servers, and the KurrentDB client finds the
 certificates, while this sample uses an unencrypted connection, so [security](/beyond/security) comes first.
 
 There is one more point. Persistent subscriptions run only on the leader. When another server becomes the leader, the
-workers' subscriptions end, and today the workers would stay idle after that. A cluster without workers that subscribe
-again would turn a short interruption into a silent stop.
+workers' subscriptions end. The loop that brings the workers back after a restart of KurrentDB should help here as well.
+But this sample has only ever used one server, so stop the leader of a test cluster before you rely on it.
 :::
 
 The other programs are easier. The workers keep nothing themselves, so a second copy can take over at any time. The web
@@ -129,8 +129,7 @@ app can run in several copies as well; [More load](/beyond/scaling) says what to
 
 1. A nightly backup of the volume on the server, copied to another machine.
 2. One practiced restore, with the steps written down.
-3. Workers that subscribe again after an interruption. Without that, a cluster brings little.
-4. A cluster of three, only when a few minutes of downtime cost more than running it.
+3. A cluster of three, only when a few minutes of downtime cost more than running it.
 
 ## Learn more
 

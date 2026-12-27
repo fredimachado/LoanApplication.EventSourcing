@@ -1,9 +1,9 @@
 # Run the checks
 
 ::: tip In short
-Two commands check the code: `dotnet build` and `dotnet test`. They need no Docker and no running database. The 13 tests
-cover the rules and the list of the web app, and nothing else. This page says how to run them, what they prove, what no
-test looks at, and how to check this documentation.
+Two commands check the code: `dotnet build` and `dotnet test`. They need no Docker and no running database. The 17 tests
+cover the rules and the list of the web app and the JSON of an event, and nothing else. This page says how to run them,
+what they prove, what no test looks at, and how to check this documentation.
 :::
 
 ## Proofreading before the folder leaves the desk
@@ -49,7 +49,8 @@ There is one test project, `LoanApplication.EventSourcing.Underwriting.WebApp.Te
 |---|---|---|
 | `LoanApplicationProjectionTests` | 5 | Each event changes an application in the right way |
 | `LoanApplicationStoreTests` | 3 | The list: finding by id, order, unknown ids, "caught up" |
-| `ManualDecisionTests` | 5 | Who may decide what, and which event comes out |
+| `ManualDecisionTests` | 6 | Who may decide what, and which event comes out |
+| `EventStoreExtensionsTests` | 3 | An event survives the way to JSON and back, and an unreadable one throws |
 
 All of them are **unit tests**. They call a function with values and look at what comes back:
 
@@ -75,8 +76,8 @@ That works because the rules are [plain functions](/concepts/business-rules).
 | Part | A mistake would show up as |
 |---|---|
 | The score bands in the Decision Engine | A score of 7 that lands with an underwriter |
-| Both workers: positions, parking, retries | Applications that stop moving |
-| Storing and reading events as JSON | Old events that can no longer be read |
+| Both workers: positions, parking, connecting again | Applications that stop moving |
+| Reading old events with changed classes | Old events that can no longer be read |
 | The HTTP endpoints | A wrong status code |
 | The version check against a real KurrentDB | Two decisions for one application |
 | The JavaScript of both pages | An empty page or an error in the browser's console |
@@ -90,12 +91,13 @@ decided automatically, and one that you decide yourself. If you changed a worker
 and check that the old applications are still there. That proves that the old events can still be read.
 
 ::: details Deeper: how the untested parts could be tested
-**The score bands** sit inside `DecideOnCreditScore`, between the logging and the database call. If you move the three
+**The score bands** sit inside `DecideOnCreditScore`, between reading the event and the database call. If you move the three
 `if` branches into a function of their own that takes a `CreditChecked` and returns an event, you can test the scores 4,
 5, 6 and 7 the same way as the manual decision.
 
-**The stored format** needs no database either. A test can hold the JSON of an old event as text and check that the
-current classes still read it. [Changing events](/beyond/changing-events) explains why that matters.
+**Old events** need no database either. `EventStoreExtensionsTests` writes and reads with the same class, so it still
+passes after someone renames a field. Another test could hold the JSON of an old event as text and check that the current
+classes still read it. [Changing events](/beyond/changing-events) explains why that matters.
 
 **The workers and the version check** need a real KurrentDB. [Testcontainers](https://dotnet.testcontainers.org/) starts
 one in a container for the time of a test. Those tests are slower and need Docker, so there are usually only a few.

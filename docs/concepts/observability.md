@@ -4,7 +4,7 @@
 Observability means that a running program tells you enough to answer questions about it from outside. The services here
 send logs, metrics and traces with OpenTelemetry, and all but Automated Applicants answer a health check. This page shows
 what each of the four is good for, what the shared `ServiceDefaults` project sets up, and what you will not see: one
-trace for a whole loan application, and a worker that has stopped listening.
+trace for a whole loan application, and how much work is waiting.
 :::
 
 ## Notes, counts and a tracking slip
@@ -66,17 +66,18 @@ _logger.LogInformation("Credit checked for '{EventId}' with score '{CreditScore}
 
 This is not text with values pasted in. The names in braces are stored next to the message, as fields, so a tool can find
 all lines with `CreditScore` 5, or everything about one `EventId`. That is called **structured logging**. Here
-`EventId` is the id of the application, not of the event. Not every step leaves such a line: Decision Engine writes the id
-only when it fails to decide.
+`EventId` is the id of the application, not of the event. Not every step leaves such a line: Decision Engine writes
+nothing when it decides.
 
-::: details Three log lines to read with care
-- **The score may not count.** Credit Check writes the line above before it stores the score. If the append is then
-  [refused](/concepts/delivery), the log shows a score that no stream has.
-- **Some errors aren't logged.** When an event can't be read, `Deserialize` writes the reason with `Console.WriteLine`.
-  It shows up in the console output, but not among the structured logs. There you find only "Failed to deserialize event",
-  without the reason.
-- **Some lines say too much.** Automated Applicants logs the whole `LoanRequested`, with name, address and national ID.
-  The people are invented here, but in a real system personal data must stay out of the logs. See
+::: details Three things to know about the log
+- **A score in the log is a stored score.** Credit Check writes the line above after the append. If the append is
+  [refused](/concepts/delivery), there is no such line. If the two ever disagree, for example because the program stopped
+  right after the append, believe the stream.
+- **Problems are logged with the stream, not the application.** The lines "Failed to handle event…" and "…was already
+  handled." come from code that both workers share. It knows no applications, so it writes the event's number and the
+  name of its stream. The name contains the application's id, but without the hyphens.
+- **The log holds ids, not people.** Automated Applicants writes only the id of each `LoanRequested`, without the name,
+  the address or the national ID. Logs are copied to many places and are hard to clean, so personal data stays out. See
   [Personal data in an event log](/beyond/personal-data).
 :::
 
@@ -152,14 +153,14 @@ cause a restart.
 Automated Applicants has neither address. It has no web server, and it ends by itself after four applications.
 
 ::: warning Healthy is not the same as working
-If a worker's [subscription drops](/concepts/persistent-subscriptions), the program goes on running and does nothing. Its
-health check asks only whether KurrentDB answers, so once KurrentDB is back, it says "Healthy". The only sign of the
-problem is an error in the log, "Subscription Dropped".
+A worker's health check asks only whether KurrentDB answers. If the worker can't read its events and
+[parks](/operations/parked-events) one after the other, it still says "Healthy", while the applications stand still. The
+only sign of the problem is an error in the log for each of them, "Failed to handle event".
 :::
 
 ::: details What a better check would ask
-It would ask about the work and not about the connection. A worker could remember in a field whether it is subscribed, and
-report "Unhealthy" from the moment `SubscriptionDropped` is called.
+It would ask about the work and not about the connection. A worker could remember in a field when it last handled an event
+without an error, and report "Unhealthy" when several in a row have failed.
 
 Better still is to look from outside at the result: how many events wait in the group, how many are parked, how old is the
 oldest application without a decision? Those numbers show a problem whatever its cause. The sample has none of them.

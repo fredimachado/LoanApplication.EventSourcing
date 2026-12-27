@@ -54,16 +54,19 @@ The subscription delivers messages one by one. This is the branch for an event:
 ```csharp
 case StreamMessage.Event(var resolved):
     start = FromAll.After(resolved.OriginalPosition!.Value);
-    var @event = resolved.Deserialize<IEvent>();
-    if (@event is null)
+    LoanApplicationView? view;
+    try
     {
-        logger.LogWarning(
-            "Skipping event {EventNumber} in '{StreamId}': it could not be deserialized.",
+        view = store.Apply(resolved.Deserialize<IEvent>(), resolved.Event.EventNumber.ToUInt64());
+    }
+    catch (Exception exception)
+    {
+        logger.LogError(exception,
+            "Skipping event {EventNumber} in '{StreamId}': the read model could not apply it.",
             resolved.Event.EventNumber, resolved.Event.EventStreamId);
         continue;
     }
 
-    var view = store.Apply(@event, resolved.Event.EventNumber.ToUInt64());
     // Before CaughtUp this is history being replayed, not news for open browsers.
     if (view is not null && caughtUp)
         await hub.Clients.All.SendAsync("ApplicationChanged",
@@ -73,9 +76,10 @@ case StreamMessage.Event(var resolved):
 
 1. **Remember the position.** `start` moves to just after this event. If the connection drops, the next subscription
    begins there.
-2. **Turn the JSON into an event.** If that fails, the service logs a warning and goes on. One unreadable event must not
-   stop the list for everyone.
-3. **Apply it.** The store updates the application's entry, using the event's number in its own stream as the revision.
+2. **Turn the JSON into an event and apply it.** The store updates the application's entry, using the event's number in
+   its own stream as the revision.
+3. **Go on if that fails.** The service logs an error and takes the next event. One bad event must not stop the list for
+   everyone.
 4. **Tell the browsers**, but only for news. `view.History[^1]` is the last history entry, the one this event just added.
 
 ## Changing the list
@@ -156,23 +160,26 @@ catch (Exception exception)
 ```
 
 After two seconds the loop subscribes again from `start`. It keeps doing so until KurrentDB answers, so the web app
-recovers without a restart. The two workers do not have this loop, and
-[What happens when a part fails](/operations/failures) shows the difference.
+recovers without a restart. The two workers have the same kind of loop, and
+[What happens when a part fails](/operations/failures) follows all three through an outage.
 
 `caughtUp` stays `true` after the first time. The events that were missed during the break are therefore pushed to the
 browsers as news. That is right, because the open pages have not seen them.
 
 ## What happens at the edges
 
-**An event cannot be turned back into an object.** It is skipped with a warning, and the entry of that application misses
-one step. The list stays that way until the program restarts with code that can read the event. A restart replays
-everything, so nothing has to be repaired.
+**An event cannot be turned back into an object.** It is skipped with an error in the log, and the entry of that
+application misses one step. The list stays that way until the program restarts with code that can read the event. A
+restart replays everything, so nothing has to be repaired.
 
-**Applying an event throws an exception.** This is a small trap. An example is a stored `LoanRequested` without a
-customer: the JSON is valid, but the code that reads the customer's name fails. The exception ends the subscription, and
-the log says that the subscription **dropped**, although the connection was fine. `start` was already moved past the event,
-so the service resubscribes after it and the event is skipped. The order of the two steps is a choice. The other order
-would try the same event every two seconds for ever.
+**Applying an event throws an exception.** An example is a stored `LoanRequested` without a customer: the JSON is valid,
+but the code that reads the customer's name fails. The same `catch` handles this case. The event is skipped, the
+subscription goes on, and the entry stays as it was before.
+
+**Sending to the browsers fails.** This step is outside the inner `try`, so the exception ends the subscription, and the
+log says that it **dropped**. `start` was already moved past the event, and the list already has it, so the service
+subscribes again after it. The order of the steps is a choice. If `start` moved last, the same event would be applied a
+second time.
 
 **History is long.** Every start reads all events. With the sample's few hundred that takes a moment. With millions, the
 web app would answer `503` for a good while after each start. [More load](/beyond/scaling) describes what teams do then.

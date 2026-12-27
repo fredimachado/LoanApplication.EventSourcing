@@ -4,7 +4,7 @@
 Observabilidade significa que um programa em execução conta o bastante para responder, de fora, a perguntas sobre ele. Os
 serviços aqui enviam logs, métricas e traces com OpenTelemetry, e todos menos o Automated Applicants respondem a uma
 verificação de saúde. Esta página mostra para que serve cada uma das quatro coisas, o que o projeto compartilhado
-`ServiceDefaults` prepara e o que você não verá: um único trace para um pedido inteiro, e um worker que parou de escutar.
+`ServiceDefaults` prepara e o que você não verá: um único trace para um pedido inteiro, e quanto trabalho está esperando.
 :::
 
 ## Anotações, contagens e uma ficha de acompanhamento {#notes-counts-and-a-tracking-slip}
@@ -66,18 +66,19 @@ _logger.LogInformation("Credit checked for '{EventId}' with score '{CreditScore}
 
 Isso não é um texto com valores colados. Os nomes entre chaves são guardados ao lado da mensagem, como campos, então uma
 ferramenta consegue achar todas as linhas com `CreditScore` 5, ou tudo sobre um `EventId`. Isso se chama **log
-estruturado**. Aqui, `EventId` é o id do pedido, não o do evento. Nem toda etapa deixa uma linha assim: o Decision Engine só
-escreve o id quando não consegue decidir.
+estruturado**. Aqui, `EventId` é o id do pedido, não o do evento. Nem toda etapa deixa uma linha assim: o Decision Engine
+não escreve nada quando decide.
 
-::: details Três linhas de log para ler com cuidado
-- **O score pode não valer.** O Credit Check escreve a linha acima antes de guardar o score. Se a escrita no stream for
-  [recusada](/pt-BR/concepts/delivery) depois, o log mostra um score que nenhum stream tem.
-- **Alguns erros não vão para o log.** Quando um evento não pode ser lido, `Deserialize` escreve o motivo com
-  `Console.WriteLine`. Ele aparece na saída do console, mas não entre os logs estruturados. Ali você encontra só "Failed to
-  deserialize event", sem o motivo.
-- **Algumas linhas dizem demais.** O Automated Applicants registra o `LoanRequested` inteiro, com nome, endereço e documento
-  de identidade. As pessoas aqui são inventadas, mas num sistema de verdade os dados pessoais precisam ficar fora dos logs.
-  Veja [Dados pessoais num log de eventos](/pt-BR/beyond/personal-data).
+::: details Três coisas a saber sobre o log
+- **Um score no log é um score guardado.** O Credit Check escreve a linha acima depois da escrita no stream. Se essa
+  escrita for [recusada](/pt-BR/concepts/delivery), a linha não aparece. Se os dois discordarem, por exemplo porque o
+  programa parou logo depois da escrita, acredite no stream.
+- **Os problemas são registrados com o stream, não com o pedido.** As linhas "Failed to handle event…" e "…was already
+  handled." vêm de um código que os dois workers compartilham. Ele não conhece pedidos, então escreve o número do evento
+  e o nome do stream dele. O nome contém o id do pedido, mas sem os hifens.
+- **O log guarda ids, não pessoas.** O Automated Applicants escreve só o id de cada `LoanRequested`, sem o nome, o endereço
+  ou o documento de identidade. Logs são copiados para muitos lugares e são difíceis de limpar, então os dados pessoais
+  ficam de fora. Veja [Dados pessoais num log de eventos](/pt-BR/beyond/personal-data).
 :::
 
 ## Traces: uma viagem, e onde ela termina {#traces-one-trip-and-where-it-ends}
@@ -153,14 +154,14 @@ O Automated Applicants não tem nenhum dos dois endereços. Ele não tem servido
 pedidos.
 
 ::: warning Atenção: saudável não é o mesmo que funcionando
-Se a [assinatura de um worker cai](/pt-BR/concepts/persistent-subscriptions), o programa continua rodando e não faz nada. A
-verificação de saúde dele só pergunta se o KurrentDB responde, então, quando o KurrentDB volta, ela diz "Healthy". O único
-sinal do problema é um erro no log, "Subscription Dropped".
+A verificação de saúde de um worker só pergunta se o KurrentDB responde. Se o worker não consegue ler os seus eventos e
+[estaciona](/pt-BR/operations/parked-events) um depois do outro, ela continua dizendo "Healthy", enquanto os pedidos ficam
+parados. O único sinal do problema é um erro no log para cada um deles, "Failed to handle event".
 :::
 
 ::: details O que uma verificação melhor perguntaria
-Ela perguntaria pelo trabalho, e não pela conexão. Um worker poderia lembrar num campo se está assinando e informar
-"Unhealthy" a partir do momento em que `SubscriptionDropped` é chamado.
+Ela perguntaria pelo trabalho, e não pela conexão. Um worker poderia lembrar num campo quando tratou um evento sem erro
+pela última vez e informar "Unhealthy" quando vários seguidos falharem.
 
 Melhor ainda é olhar o resultado de fora: quantos eventos esperam no grupo, quantos estão estacionados, que idade tem o
 pedido mais antigo sem decisão? Esses números mostram um problema seja qual for a causa. O exemplo não tem nenhum deles.

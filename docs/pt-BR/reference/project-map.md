@@ -62,7 +62,7 @@ Todos os nomes começam com `LoanApplication.EventSourcing.`, omitido aqui:
 
 | Pasta | O que é | Página |
 |---|---|---|
-| [`Shared`](https://github.com/fredimachado/LoanApplication.EventSourcing/tree/main/src/LoanApplication.EventSourcing.Shared) | Os eventos e o código que os transforma em JSON e de volta | [Como um evento é guardado](/pt-BR/concepts/storing-events) |
+| [`Shared`](https://github.com/fredimachado/LoanApplication.EventSourcing/tree/main/src/LoanApplication.EventSourcing.Shared) | Os eventos, o código que os transforma em JSON e de volta, e o laço que os dois workers rodam | [Como um evento é guardado](/pt-BR/concepts/storing-events) |
 | [`AutomatedApplicants`](https://github.com/fredimachado/LoanApplication.EventSourcing/tree/main/src/LoanApplication.EventSourcing.AutomatedApplicants) | O job que envia quatro pedidos | [Automated Applicants](/pt-BR/services/automated-applicants) |
 | [`CreditCheck`](https://github.com/fredimachado/LoanApplication.EventSourcing/tree/main/src/LoanApplication.EventSourcing.CreditCheck) | O worker que dá o score | [Credit Check](/pt-BR/services/credit-check) |
 | [`DecisionEngine`](https://github.com/fredimachado/LoanApplication.EventSourcing/tree/main/src/LoanApplication.EventSourcing.DecisionEngine) | O worker que decide | [Decision Engine](/pt-BR/services/decision-engine) |
@@ -80,6 +80,7 @@ dois: `AutomatedLoanRequests.cs` faz o trabalho, e `LoanRequest.cs` é o formato
 |---|---|
 | [`Events/`](https://github.com/fredimachado/LoanApplication.EventSourcing/tree/main/src/LoanApplication.EventSourcing.Shared/Events) | Um arquivo por evento, mais `IEvent.cs` e `DecisionType.cs` |
 | [`EventStoreExtensions.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/EventStoreExtensions.cs) | `Serialize` e `Deserialize` |
+| [`PersistentSubscriptionExtensions.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs) | `ConsumeAsync`, o laço em que os dois workers recebem os eventos, os confirmam ou estacionam, e se conectam de novo |
 
 ### Underwriting.WebApp {#underwriting-webapp}
 
@@ -109,15 +110,16 @@ nada as usa. São cópias iniciais de um código que hoje o exemplo recebe em pa
 ## Os testes {#the-tests}
 
 Há um projeto de testes,
-[`LoanApplication.EventSourcing.Underwriting.WebApp.Tests`](https://github.com/fredimachado/LoanApplication.EventSourcing/tree/main/tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests), com três arquivos:
+[`LoanApplication.EventSourcing.Underwriting.WebApp.Tests`](https://github.com/fredimachado/LoanApplication.EventSourcing/tree/main/tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests), com quatro arquivos:
 
 | Arquivo | O que verifica |
 |---|---|
 | [`LoanApplicationProjectionTests.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests/LoanApplicationProjectionTests.cs) | O que os eventos fazem com a entrada de um pedido |
 | [`LoanApplicationStoreTests.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests/LoanApplicationStoreTests.cs) | A lista na memória |
 | [`ManualDecisionTests.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests/ManualDecisionTests.cs) | As regras para a decisão de uma pessoa |
+| [`EventStoreExtensionsTests.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests/EventStoreExtensionsTests.cs) | A transformação de um evento em JSON e de volta |
 
-Nada testa os dois workers, a API HTTP, o JSON dos eventos nem os scripts.
+Nada testa os dois workers, a API HTTP nem os scripts.
 [Rode as verificações](/pt-BR/contributing/checks) mostra como rodar os testes e fala mais sobre essas lacunas.
 
 ## A documentação {#the-documentation}

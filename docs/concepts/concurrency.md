@@ -108,9 +108,10 @@ shape: one request, at most one score, at most one answer from the rules and at 
 because the process is one line with no side steps.
 
 Suppose you add an event that can come at any time, such as `ApplicantAddedNote`. A note stored just after
-`LoanRequested` would push the stream to revision 1, and Credit Check's append, which expects 0, would fail. The
-application would stay without a score. A service in such a process should read the stream, check that there is no score
-yet, and append with the revision it just read. If that fails, it should read again and repeat.
+`LoanRequested` would push the stream to revision 1, and KurrentDB would refuse Credit Check's append, which expects 0.
+The worker takes every refusal as "already handled". It would acknowledge the event, and the application would stay
+without a score, with no error in the log and nothing parked. A service in such a process should read the stream, check
+that there is no score yet, and append with the revision it just read. If that fails, it should read again and repeat.
 [Add a new event](/contributing/add-an-event) meets this question.
 :::
 
@@ -155,7 +156,8 @@ After a conflict there are two honest answers. If the operation still makes sens
 repeat. If it doesn't, tell the person.
 
 The web app always tells the person, because a decision made on old facts should be made again by a human. The workers do
-neither. They [park the event](/concepts/delivery), because a conflict there means that the work is already done.
+neither. They [acknowledge the event](/concepts/delivery) and go on, because a conflict there means that the work is
+already done.
 :::
 
 <div class="deeper">

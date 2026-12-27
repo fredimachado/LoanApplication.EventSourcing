@@ -53,16 +53,19 @@ A assinatura entrega mensagens uma a uma. Este é o ramo que trata um evento:
 ```csharp
 case StreamMessage.Event(var resolved):
     start = FromAll.After(resolved.OriginalPosition!.Value);
-    var @event = resolved.Deserialize<IEvent>();
-    if (@event is null)
+    LoanApplicationView? view;
+    try
     {
-        logger.LogWarning(
-            "Skipping event {EventNumber} in '{StreamId}': it could not be deserialized.",
+        view = store.Apply(resolved.Deserialize<IEvent>(), resolved.Event.EventNumber.ToUInt64());
+    }
+    catch (Exception exception)
+    {
+        logger.LogError(exception,
+            "Skipping event {EventNumber} in '{StreamId}': the read model could not apply it.",
             resolved.Event.EventNumber, resolved.Event.EventStreamId);
         continue;
     }
 
-    var view = store.Apply(@event, resolved.Event.EventNumber.ToUInt64());
     // Before CaughtUp this is history being replayed, not news for open browsers.
     if (view is not null && caughtUp)
         await hub.Clients.All.SendAsync("ApplicationChanged",
@@ -72,9 +75,10 @@ case StreamMessage.Event(var resolved):
 
 1. **Lembrar a posição.** `start` avança para logo depois deste evento. Se a conexão cair, a próxima assinatura começa
    ali.
-2. **Transformar o JSON em evento.** Se isso falha, o serviço registra um aviso e segue. Um evento ilegível não pode parar
-   a lista para todo mundo.
-3. **Aplicar.** O store atualiza a entrada do pedido, usando como revisão o número do evento no stream dele.
+2. **Transformar o JSON em evento e aplicá-lo.** O store atualiza a entrada do pedido, usando como revisão o número do
+   evento no stream dele.
+3. **Seguir em frente se isso falhar.** O serviço registra um erro no log e pega o próximo evento. Um evento ruim não pode
+   parar a lista para todo mundo.
 4. **Avisar os navegadores**, mas só quando é novidade. `view.History[^1]` é a última entrada do histórico, a que este
    evento acabou de acrescentar.
 
@@ -156,23 +160,26 @@ catch (Exception exception)
 ```
 
 Depois de dois segundos, o laço assina de novo a partir de `start`. Ele repete isso até o KurrentDB responder, então a
-aplicação web se recupera sem reiniciar. Os dois workers não têm esse laço, e
-[O que acontece quando uma parte falha](/pt-BR/operations/failures) mostra a diferença.
+aplicação web se recupera sem reiniciar. Os dois workers têm o mesmo tipo de laço, e
+[O que acontece quando uma parte falha](/pt-BR/operations/failures) acompanha os três durante uma queda.
 
 `caughtUp` continua `true` depois da primeira vez. Por isso, os eventos perdidos durante a interrupção são enviados aos
 navegadores como novidade. É o certo, porque as páginas abertas não os viram.
 
 ## O que acontece nos casos extremos {#what-happens-at-the-edges}
 
-**Um evento não pode ser transformado de volta em objeto.** Ele é pulado com um aviso, e a entrada daquele pedido fica sem
-um passo. A lista continua assim até o programa reiniciar com um código que consiga ler o evento. Um reinício relê tudo,
-então não há nada para consertar.
+**Um evento não pode ser transformado de volta em objeto.** Ele é pulado com um erro no log, e a entrada daquele pedido
+fica sem um passo. A lista continua assim até o programa reiniciar com um código que consiga ler o evento. Um reinício relê
+tudo, então não há nada para consertar.
 
-**Aplicar um evento lança uma exceção.** Esta é uma pequena armadilha. Um exemplo é um `LoanRequested` guardado sem
-cliente: o JSON é válido, mas o código que lê o nome do cliente falha. A exceção encerra a assinatura, e o log diz que a
-assinatura **caiu** (`dropped`), embora a conexão estivesse boa. `start` já tinha avançado para depois do evento, então o
-serviço volta a assinar a partir dali e o evento é pulado. A ordem dos dois passos é uma escolha. Na ordem contrária, ele
-tentaria o mesmo evento a cada dois segundos, para sempre.
+**Aplicar um evento lança uma exceção.** Um exemplo é um `LoanRequested` guardado sem cliente: o JSON é válido, mas o
+código que lê o nome do cliente falha. O mesmo `catch` cuida desse caso. O evento é pulado, a assinatura continua, e a
+entrada fica como estava antes.
+
+**O envio aos navegadores falha.** Esse passo fica fora do `try` interno, então a exceção encerra a assinatura, e o log diz
+que ela **caiu** (`dropped`). `start` já tinha avançado para depois do evento, e a lista já o tem, então o serviço assina
+de novo a partir dali. A ordem dos passos é uma escolha. Se `start` avançasse por último, o mesmo evento seria aplicado uma
+segunda vez.
 
 **O histórico é longo.** Todo início lê todos os eventos. Com as poucas centenas do exemplo, isso leva um instante. Com
 milhões, a aplicação web responderia `503` por um bom tempo depois de cada início.

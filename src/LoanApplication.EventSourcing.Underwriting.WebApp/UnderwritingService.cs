@@ -34,15 +34,18 @@ public class UnderwritingService(
                     {
                         case StreamMessage.Event(var resolved):
                             start = FromAll.After(resolved.OriginalPosition!.Value);
-                            var @event = resolved.Deserialize<IEvent>();
-                            if (@event is null)
+                            LoanApplicationView? view;
+                            try
                             {
-                                logger.LogWarning("Skipping event {EventNumber} in '{StreamId}': it could not be deserialized.",
+                                view = store.Apply(resolved.Deserialize<IEvent>(), resolved.Event.EventNumber.ToUInt64());
+                            }
+                            catch (Exception exception)
+                            {
+                                logger.LogError(exception, "Skipping event {EventNumber} in '{StreamId}': the read model could not apply it.",
                                     resolved.Event.EventNumber, resolved.Event.EventStreamId);
                                 continue;
                             }
 
-                            var view = store.Apply(@event, resolved.Event.EventNumber.ToUInt64());
                             // Before CaughtUp this is history being replayed, not news for open browsers.
                             if (view is not null && caughtUp)
                                 await hub.Clients.All.SendAsync("ApplicationChanged",

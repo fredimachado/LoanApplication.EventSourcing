@@ -3,8 +3,8 @@
 ::: tip Em resumo
 É quebrando um sistema que se aprende mais sobre ele. Esta página tem cinco exercícios: parar o Credit Check, iniciá-lo
 de novo, reiniciar a aplicação web, deixar dois analistas decidirem no mesmo instante e parar o KurrentDB. Cada um diz o
-que fazer, o que esperar e por que acontece. Quatro deles se resolvem sozinhos. O último não, e isso também vale a pena
-ver.
+que fazer, o que esperar e por que acontece. Não importa o que você pare: assim que aquilo volta, os pedidos continuam de
+onde estavam.
 :::
 
 ## Antes de começar {#before-you-start}
@@ -46,8 +46,8 @@ ali. A página desenha para onde um evento vai em seguida. Ela não sabe se o wo
 **Faça.** Inicie o `credit-check` e continue olhando para as três linhas.
 
 **Espere ver.** Uma depois da outra, com uns dois segundos de intervalo, elas passam para **Credit checked** e depois
-para **Approved**, **Denied** ou **Needs review**. Em **Structured logs**, no painel, o `credit-check` diz que a
-assinatura "already exists" (já existe) e depois escreve uma linha "Credit checked for" por pedido.
+para **Approved**, **Denied** ou **Needs review**. Em **Structured logs**, no painel, o `credit-check` escreve
+"Subscribed to" com o nome do seu stream e do seu grupo e depois uma linha "Credit checked for" por pedido.
 
 **Por quê.** O grupo lembra quais eventos foram feitos, mesmo sem nenhum worker conectado. Um worker que volta
 simplesmente recebe o próximo. Os dois segundos são a pausa que o worker faz depois de cada evento.
@@ -143,7 +143,7 @@ quem perdeu recebe a primeira mensagem. [Versões e conflitos](/pt-BR/concepts/c
 
 ## 5. Pare o KurrentDB {#_5-stop-kurrentdb}
 
-Este é o que não se resolve sozinho.
+Desta vez você tira a única parte de que todas as outras precisam.
 
 ::: warning Pare com o Docker, não com o painel
 Quando o Aspire inicia um contêiner do KurrentDB que estava parado, ele o substitui por outro, vazio, como
@@ -151,60 +151,60 @@ Quando o Aspire inicia um contêiner do KurrentDB que estava parado, ele o subst
 Docker inicia de novo o mesmo contêiner, com os dados.
 :::
 
-**Faça.** Espere até **In progress** mostrar 0. Descubra o nome do contêiner e pare-o:
+**Faça.** Descubra o nome do contêiner:
 
 ```sh
 docker ps --filter publish=32113 --format "{{.Names}}"
+```
+
+Clique em **Simulate application** quatro vezes. Pare o contêiner logo em seguida, enquanto algumas linhas ainda dizem
+**Submitted**:
+
+```sh
 docker stop <name>
 ```
 
-Agora clique em **Simulate application**.
+Depois clique em **Simulate application** mais uma vez.
 
 **Espere ver.**
 
 - A página Applications ainda mostra todos os pedidos, e o rótulo ainda diz **Live**. A lista está na memória da
   aplicação web, e o rótulo só fala da conexão entre o seu navegador e a aplicação web.
+- As linhas que não tinham terminado ficam onde estão.
 - **Simulate application** falha depois de um momento com "The server answered 500." (o servidor respondeu 500).
-- Em **Structured logs**, os dois workers escrevem uma linha "Subscription Dropped for". A aplicação web escreve
-  "dropped; resubscribing" várias e várias vezes.
+- Em **Structured logs**, os dois workers e a aplicação web escrevem um erro que termina com "dropped; resubscribing.",
+  várias e várias vezes.
 
-**Faça.** Inicie o contêiner de novo, espere alguns segundos e clique em **Simulate application** mais uma vez:
+**Faça.** Inicie o contêiner de novo e não mexa em mais nada:
 
 ```sh
 docker start <name>
 ```
 
-**Espere ver.** A linha nova aparece, então a aplicação web se recuperou. Mas a linha fica em **Submitted**. O Credit
-Check está rodando, e `http://localhost:5286/health` até diz que ele está saudável. Ele só não faz nada. Agora reinicie
-os dois workers:
+**Espere ver.** Depois de alguns segundos os erros param, e cada worker escreve "Subscribed to". Os pedidos em aberto
+continuam: recebem o score e o resultado, um depois do outro. Clique em **Simulate application** de novo, e o pedido novo
+também passa. Você não reiniciou nenhum programa.
 
-```sh
-aspire resource credit-check restart
-aspire resource decision-engine restart
-```
+**Por quê.** Os workers e a aplicação web leem as suas assinaturas num laço. Quando a conexão cai, eles registram o erro no
+log, esperam dois segundos e assinam de novo, quantas vezes for preciso. Os eventos que esperavam estão seguros no
+KurrentDB, e a posição de cada grupo também. Um evento que um worker começou e não terminou é entregue de novo.
 
-O pedido recebe o score e o resultado.
+[O que acontece quando uma parte falha](/pt-BR/operations/failures) mostra o código desse laço.
 
-**Por quê.** A aplicação web lê a assinatura dela num laço. Quando a conexão cai, ela espera dois segundos e assina de
-novo. Os workers não têm um laço assim. O cliente do KurrentDB avisa que a assinatura terminou, eles escrevem isso no
-log, e é tudo o que o código deles faz. Uma assinatura nova só é feita quando o programa inicia.
-
-Num exemplo, com você sentado ao lado, reiniciar é aceitável. Num sistema de verdade é uma falha séria, porque todos os
-health checks estão verdes enquanto nenhum pedido anda. [O que acontece quando uma parte
-falha](/pt-BR/operations/failures) mostra um worker que assina de novo.
-
-::: details Erros que você talvez veja depois de reiniciar
-Você pode encontrar alguns erros "Failed to check credit for" ou "Failed to decide for" nos logs dos workers, com uma
-mensagem sobre uma versão esperada errada. Eles são inofensivos.
+::: details Linhas que você talvez veja depois de reiniciar
+Você pode encontrar algumas linhas "was already handled" (já foi tratado) nos logs dos workers. Elas são normais.
 
 O KurrentDB não anota a posição de um grupo depois de cada evento. Com as configurações que o exemplo usa, ele faz isso
 depois de pelo menos dez. Ao reiniciar, ele volta à última posição que anotou e entrega de novo os eventos que vieram
-depois. O trabalho deles já está feito, então a condição para acrescentar não vale mais, o KurrentDB recusa o segundo
-score, e o worker estaciona o evento. [Duplicatas, novas tentativas e estacionamento](/pt-BR/concepts/delivery) conta a
-história toda.
+depois. Se ele ainda não anotou nenhuma posição, recomeça no primeiro evento.
 
-Há também o caso oposto, e é por isso que você esperou **In progress** chegar a 0. Um grupo novo, que ainda não anotou
-nenhuma posição, recomeça no fim do stream. Um pedido que esperava por ele naquele momento é pulado e fica onde está.
+O trabalho desses eventos já está feito, então a condição para acrescentar não vale mais. O KurrentDB recusa o segundo
+score, e o worker entende isso como "já foi tratado", confirma o evento e segue em frente.
+[Duplicatas, novas tentativas e estacionamento](/pt-BR/concepts/delivery) conta a história toda.
+
+Se um pedido ficar para trás, o evento dele provavelmente foi estacionado pouco antes de o KurrentDB sair do ar. Os logs
+têm então uma linha "Failed to handle event", e [Eventos estacionados](/pt-BR/operations/parked-events) mostra como
+enviá-lo de novo.
 :::
 
 ::: details Mais fundo: pare um worker entre guardar e dizer "pronto"
@@ -212,15 +212,17 @@ Um worker guarda o evento dele e depois avisa o KurrentDB de que terminou, o **a
 coisas? O intervalo é curto demais para acertar à mão, mas um depurador consegue mantê-lo aberto.
 
 1. Suba o AppHost com o depurador da sua IDE em vez de `aspire start`.
-2. Ponha um breakpoint em `await subscription.Ack(resolvedEvent);`, em
-   [`CreditCheckService.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs).
-3. Simule um pedido. Quando o breakpoint é atingido, o score está guardado, mas não confirmado. Encerre o processo do
-   Credit Check pelo sistema operacional, por exemplo no Gerenciador de Tarefas ou com `kill`.
+2. Ponha um breakpoint no primeiro `await subscription.Ack(resolvedEvent);` de
+   [`PersistentSubscriptionExtensions.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs),
+   o que vem logo depois de `await handle(...)`.
+3. Simule um pedido. Quando o breakpoint é atingido no Credit Check, o score está guardado, mas não confirmado. Encerre o
+   processo do Credit Check pelo sistema operacional, por exemplo no Gerenciador de Tarefas ou com `kill`. O Decision
+   Engine roda o mesmo código, então ele também pode parar no breakpoint. Deixe esse continuar.
 4. Deixe o depurador continuar, tire o breakpoint e inicie o `credit-check` de novo no painel.
 
 O KurrentDB nunca ouviu "pronto", então entrega o mesmo pedido outra vez. O Credit Check sorteia um segundo score e tenta
-guardá-lo depois do evento 0. O evento 1 já existe, então o KurrentDB recusa. O pedido fica com o primeiro score, e a
-entrega repetida termina como um [evento estacionado](/pt-BR/operations/parked-events).
+guardá-lo depois do evento 0. O evento 1 já existe, então o KurrentDB recusa. O pedido fica com o primeiro score, e o
+Credit Check escreve "Event 0 in 'loanRequest-…' was already handled." no log.
 :::
 
 <div class="deeper">

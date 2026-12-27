@@ -38,19 +38,19 @@ flowchart TB
 As três caixas KurrentDB são o mesmo banco, desenhado três vezes para deixar as setas curtas. Olhe para o Credit Check
 ou para o Decision Engine e você vê os mesmos três passos: receber um evento, fazer um trabalho, acrescentar um evento.
 
-Esta é essa forma no Credit Check, sem os logs e o tratamento de erros:
+Esta é essa forma no Credit Check. O método `CheckCreditScore` dele é chamado para cada evento:
 
 ```csharp
+var @event = resolvedEvent.Deserialize<LoanRequested>();
+
 var randomCreditScore = Random.Shared.Next(1, 10); // Credit score between 1 and 9
-var creditChecked = new CreditChecked(@event!.Id, randomCreditScore, @event.Customer.NationalId, DateTimeOffset.UtcNow);
-// ...
+var creditChecked = new CreditChecked(@event.Id, randomCreditScore, @event.Customer.NationalId, DateTimeOffset.UtcNow);
+
 await _kurrentDBClient.AppendToStreamAsync(
     $"loanRequest-{@event.Id:N}",
     StreamState.StreamRevision(resolvedEvent.Event.EventNumber),
     [creditChecked.Serialize()],
     cancellationToken: cancellationToken);
-
-await subscription.Ack(resolvedEvent);
 ```
 
 [Código](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs)
@@ -77,8 +77,8 @@ Um coordenador para este exemplo seria um serviço que diz "Credit Check, dê um
 ## O que o exemplo ganha {#what-the-sample-gains}
 
 - **Um serviço pode se ausentar.** Pare o Credit Check e pedidos novos continuam sendo aceitos. Os eventos deles esperam
-  no KurrentDB, e o Credit Check cuida deles quando volta. Há uma condição: o Credit Check precisa já ter iniciado ao
-  menos uma vez antes, como explica [Assinaturas persistentes](/pt-BR/concepts/persistent-subscriptions).
+  no KurrentDB, e o Credit Check cuida deles quando volta. Isso vale até se ele nunca rodou antes, porque a sua
+  [assinatura](/pt-BR/concepts/persistent-subscriptions) começa no primeiro evento.
 - **Cada serviço é pequeno.** O Decision Engine é uma classe curta com três regras. Ele não sabe nada de nomes, de
   valores de empréstimo nem de navegadores.
 - **Um ouvinte novo não incomoda ninguém.** O Underwriting poderia ser apagado e escrito de novo, ou um segundo leitor

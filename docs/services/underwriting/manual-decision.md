@@ -80,6 +80,10 @@ if (application.Status != ApplicationStatus.PendingManualReview)
 
 if (string.IsNullOrWhiteSpace(underwriter) || string.IsNullOrWhiteSpace(reason))
     return new ManualDecisionResult.Invalid("Enter an underwriter name and a reason.");
+
+// JSON may carry any number for an enum, so 7 gets this far.
+if (!Enum.IsDefined(outcome))
+    return new ManualDecisionResult.Invalid("Choose Approve or Deny.");
 ```
 
 The order decides which message you get when several things are wrong. For an application that is already approved, an
@@ -93,7 +97,7 @@ return new ManualDecisionResult.Accepted(decision, application.StreamRevision);
 ```
 
 `ManualDecision.Decide` does not touch the database, the clock or the web. It gets the time as an argument and says what
-should happen. That makes it easy to test, and the repository has [five tests](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests/ManualDecisionTests.cs) for it.
+should happen. That makes it easy to test, and the repository has [six tests](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests/ManualDecisionTests.cs) for it.
 [Rules as plain functions](/concepts/business-rules) explains the style.
 
 ## From a result to an answer
@@ -104,7 +108,7 @@ The function returns one of four **result types**, and the endpoint turns each i
 |---|---|---|
 | `NotFound` | `404` | No body |
 | `Conflict` | `409` | `This application is no longer waiting for manual review.` |
-| `Invalid` | `400` | `Enter an underwriter name and a reason.` |
+| `Invalid` | `400` | `Enter an underwriter name and a reason.` or `Choose Approve or Deny.` |
 | `Accepted` | `202`, or `409` if the append is refused | The application's id, or the error below |
 
 A refusal is not an exception here. Somebody being faster is an ordinary event in an office, and the caller has to handle
@@ -173,8 +177,8 @@ counts once.
 
 **`decision` is something else.** `"Maybe"` is refused with `400` before the endpoint runs. A number is read as the
 position in the enum, so `0` means `Approve` and `1` means `Deny`. A number that has no name, such as `7`, gets past the
-`400` check. For an application that is waiting for review, the function then throws an exception and the answer is `500`.
-Nothing is written. A check for defined values would turn that into a proper `400`.
+second check, because there is a decision. The function finds it with `Enum.IsDefined`, and the answer is the same `400`,
+`Choose Approve or Deny.`
 
 **Anybody can decide.** The underwriter's name is whatever was typed. The program does not check who is asking, and the
 event records the typed name as responsible. For a real bank that is the first thing to change.

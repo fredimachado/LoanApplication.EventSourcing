@@ -141,7 +141,7 @@ may read those. A user for a worker needs that right explicitly.
 - **No limit on requests.** **Simulate application** can be called in a loop, and every event stays for ever. A real
   system has no such button. For other endpoints, ASP.NET Core has
   [rate limiting](https://learn.microsoft.com/aspnet/core/performance/rate-limit).
-- **Personal data in logs.** Automated Applicants writes the whole application to its log, with the national ID.
+- **Personal data in many places.** The national ID is in two events, in the web app's memory and in every open browser.
   [Personal data in an event log](/beyond/personal-data) has the full list.
 
 ## What the events give you

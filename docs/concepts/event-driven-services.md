@@ -38,19 +38,19 @@ flowchart TB
 The three KurrentDB boxes are the same database, drawn three times to keep the arrows short. Look at Credit Check or at
 Decision Engine and you see the same three steps: receive an event, do one job, append one event.
 
-Here is that shape in Credit Check, with the logging and error handling left out:
+Here is that shape in Credit Check. Its method `CheckCreditScore` is called for each event:
 
 ```csharp
+var @event = resolvedEvent.Deserialize<LoanRequested>();
+
 var randomCreditScore = Random.Shared.Next(1, 10); // Credit score between 1 and 9
-var creditChecked = new CreditChecked(@event!.Id, randomCreditScore, @event.Customer.NationalId, DateTimeOffset.UtcNow);
-// ...
+var creditChecked = new CreditChecked(@event.Id, randomCreditScore, @event.Customer.NationalId, DateTimeOffset.UtcNow);
+
 await _kurrentDBClient.AppendToStreamAsync(
     $"loanRequest-{@event.Id:N}",
     StreamState.StreamRevision(resolvedEvent.Event.EventNumber),
     [creditChecked.Serialize()],
     cancellationToken: cancellationToken);
-
-await subscription.Ack(resolvedEvent);
 ```
 
 [Source](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs)
@@ -77,8 +77,8 @@ Engine, decide". It would hold the process in one file, and it would also be the
 ## What the sample gains
 
 - **A service can be away.** Stop Credit Check and new applications are still accepted. Their events wait in KurrentDB,
-  and Credit Check works through them when it returns. One condition applies: Credit Check must have started at least
-  once before, as [Persistent subscriptions](/concepts/persistent-subscriptions) explains.
+  and Credit Check works through them when it returns. That holds even if it has never run before, because its
+  [subscription](/concepts/persistent-subscriptions) begins at the first event.
 - **Each service is small.** Decision Engine is one short class with three rules. It knows nothing of names, loan amounts or
   browsers.
 - **A new listener disturbs nobody.** Underwriting could be deleted and written again, or a second reader could be added

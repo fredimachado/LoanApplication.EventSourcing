@@ -40,8 +40,9 @@ return new EventData(
 
 Então o nome da classe é guardado duas vezes: o nome curto como tipo do evento, como `CreditChecked`, e o nome completo,
 com o namespace e o assembly, em `EventClrTypeName`. A leitura faz o caminho inverso. Ela procura a classe pelo nome
-completo e a preenche com o JSON. Se algo falha, ela devolve `null`, o worker
-[estaciona](/pt-BR/operations/parked-events) o evento, e a aplicação web o pula.
+completo e a preenche com o JSON. Se algo falha, ela lança uma exceção. O worker então
+[estaciona](/pt-BR/operations/parked-events) o evento, com a mensagem da exceção como motivo. A aplicação web registra um
+erro no log e pula o evento.
 
 ## O que cada mudança faz com os eventos antigos {#what-each-change-does-to-old-events}
 

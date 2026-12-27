@@ -137,6 +137,6 @@ again from the first one and ends up with the same list as before.
 <div class="deeper">
 
 **Go deeper:** [Break it yourself](/run/break-it) lets you cause all three.
-[What happens when a part fails](/operations/failures) covers the cases that do not heal by themselves.
+[What happens when a part fails](/operations/failures) goes through every part and says what heals by itself.
 
 </div>

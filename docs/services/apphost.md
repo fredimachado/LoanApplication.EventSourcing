@@ -51,7 +51,8 @@ builder.AddDotnetProject("credit-check", "../LoanApplication.EventSourcing.Credi
 `Program.cs` asks for. No program has an address written in its own settings.
 
 **`WaitFor`** holds the program back until KurrentDB answers its health check. A container that has started is not yet a
-database that is ready, and the workers would stop with an error if they came too early.
+database that is ready. Automated Applicants would stop with an error if it came too early. The other three would log
+errors and try again until the database answers.
 
 ```mermaid
 flowchart TB
@@ -71,10 +72,10 @@ flowchart TB
 ::: details What the order does not promise
 The four programs wait for KurrentDB, and not for each other. They all start at about the same moment. On an empty
 database, Automated Applicants may write its first application before Credit Check has created its subscription group.
-Such an application is never scored. [Persistent subscriptions](/concepts/persistent-subscriptions) explains why.
 
-A `.WaitFor(creditCheck)` on the applicants would not close the gap completely. By default it waits until the program is
-running, and the group is created a moment after that.
+That does no harm, because a new group begins at the first event of its stream.
+[Persistent subscriptions](/concepts/persistent-subscriptions) explains the setting. So the applicants don't need a
+`.WaitFor(creditCheck)`. The code of the workers makes the order unimportant.
 :::
 
 ::: details Persistent, but not a volume
@@ -134,8 +135,8 @@ app and the two workers.
 The check for KurrentDB comes from the package that provides the client, not from the service defaults. It reads one
 event from the global log.
 
-`/health` tells you less than its name suggests. A worker whose subscription has dropped still answers **Healthy**, and so
-does the web app while it is reading history. The answer means "I run and I can reach the database". It does not mean
+`/health` tells you less than its name suggests. A worker that parks every event still answers **Healthy**, and so does
+the web app while it is reading history. The answer means "I run and I can reach the database". It does not mean
 "events are being handled". [What to watch in production](/beyond/monitoring) adds checks that do.
 
 In this AppHost nothing asks these addresses. The dashboard shows a program as running because its process runs. They

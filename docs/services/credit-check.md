@@ -55,89 +55,110 @@ manages [persistent subscriptions](/concepts/persistent-subscriptions), in which
 position. The Aspire package registers only the first, so `Program.cs` builds the second by hand from the same
 connection string.
 
-The work itself is in [`CreditCheckService.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs), a background service.
+The work itself is in [`CreditCheckService.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs), a background service. Its
+`ExecuteAsync`, the method that .NET calls when the program starts, is one statement:
+
+```csharp
+protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+    _subscriptionsClient.ConsumeAsync(
+        StreamName, GroupName, CheckCreditScore, _logger, stoppingToken);
+```
+
+In words: "read `$et-LoanRequested` as the group `credit-check`, and call `CheckCreditScore` for each event". The clerk's
+own work is `CheckCreditScore`. Taking folders from the tray and ticking them off is the same at every desk, so it is in
+a method that both workers share, `ConsumeAsync` in
+[`PersistentSubscriptionExtensions.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs).
+The next two sections go through it.
 
 ## Making sure the group exists
 
-A persistent subscription belongs to a named **group**, and somebody has to create the group once. Credit Check does it
-when it starts:
+A persistent subscription belongs to a named **group**, and somebody has to create the group once. `ConsumeAsync` tries
+to create it each time it connects:
 
 ```csharp
 try
 {
-    subscriptions = await _subscriptionsClient.ListToStreamAsync(
-        StreamName, TimeSpan.FromSeconds(30), cancellationToken: stoppingToken);
-}
-catch (Exception exception)
-{
-    _logger.LogWarning(exception,
-        "Failed to list subscriptions for '{StreamName}' in group '{GroupName}'.",
-        StreamName, GroupName);
-}
+    await client.CreateToStreamAsync(
+        streamName,
+        groupName,
+        // The default start is the end of the stream, which skips events stored
+        // before the group existed.
+        new PersistentSubscriptionSettings(
+            resolveLinkTos: true, startFrom: StreamPosition.Start),
+        cancellationToken: cancellationToken);
 
-if (subscriptions is null || !subscriptions.Any())
-{
-    // ...
-    await _subscriptionsClient.CreateToStreamAsync(
-        StreamName,
-        GroupName,
-        new PersistentSubscriptionSettings(resolveLinkTos: true),
-        cancellationToken: stoppingToken);
+    logger.LogInformation("Created group '{GroupName}' on '{StreamName}'.",
+        groupName, streamName);
 }
-// ...
+catch (RpcException exception) when (exception.StatusCode == StatusCode.AlreadyExists)
+{
+}
 ```
 
-It asks which groups the stream `$et-LoanRequested` has. If there are none, it creates `credit-check`. Then it
-subscribes, and KurrentDB starts handing over events.
+On a new database, KurrentDB creates the group, and the log says
+`Created group 'credit-check' on '$et-LoanRequested'.` On every later start the group is there already. KurrentDB then
+answers "already exists", and the empty `catch` ignores that one answer. After that the program subscribes, and
+KurrentDB starts handing over events.
 
-On a new database the first call fails. KurrentDB answers "not found" when a stream has no groups at all, and the client
-turns that into an exception. So the first run logs a **warning** with a stack trace,
-`Failed to list subscriptions for '$et-LoanRequested' in group 'credit-check'.`, and then creates the group as it
-should. That warning is normal once. On later runs the log says that the subscription already exists.
+The code chooses two settings:
 
-`resolveLinkTos: true` is the only setting the code chooses. The entries in `$et-LoanRequested` are links, and this
-setting tells KurrentDB to deliver the event behind each link. Everything else keeps the client's defaults, which are
-listed in [Events and streams](/reference/events#persistent-subscription-groups).
+- **`resolveLinkTos: true`.** The entries in `$et-LoanRequested` are links, and this setting tells KurrentDB to deliver
+  the event behind each link.
+- **`startFrom: StreamPosition.Start`.** A new group begins at the first event of the stream. An application that was
+  submitted before the group existed is therefore scored too.
 
-::: details Two small gaps in this check
-**It asks whether the stream has any group, not whether it has this one.** If you created another group on
-`$et-LoanRequested`, Credit Check would skip the creation and then fail to subscribe, because `credit-check` does not
-exist. The sample has one group per stream, so this does not come up.
+Everything else keeps the client's defaults, which are listed in
+[Events and streams](/reference/events#persistent-subscription-groups).
 
-**A new group starts at the end of the stream.** The code does not set `StartFrom`, and the client then asks for the end.
-Applications that were already in `$et-LoanRequested` when the group was created are never delivered.
-[Persistent subscriptions](/concepts/persistent-subscriptions) explains the setting.
+::: details Two things to know about the group
+**The code does not ask first whether the group exists.** Between the question and the creation, another copy of the
+program could create it. Trying, and accepting "already exists", has no such gap. Other groups on the same stream do not
+matter either, because the code names the one it wants.
+
+**The settings count only when the group is created.** KurrentDB stores them with the group. If you change them in the
+code, a group that exists keeps the old ones. [Persistent subscriptions](/concepts/persistent-subscriptions) explains
+what happens when you delete a group.
 :::
 
 ## Reading one event
 
-KurrentDB calls the method `EventAppeared` for each event, one after the other:
+`ConsumeAsync` reads the messages from KurrentDB in a loop, one after the other. This is what it does with an event:
+
+```csharp
+case PersistentSubscriptionMessage.Event(var resolvedEvent, _):
+    // Event is null when the link points to an event that was deleted.
+    var source = resolvedEvent.Event ?? resolvedEvent.OriginalEvent;
+    try
+    {
+        await handle(resolvedEvent, stoppingToken);
+        await subscription.Ack(resolvedEvent);
+
+        // Slows the sample down, so that you can follow the events on the screen.
+        await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
+    }
+    // ...
+```
+
+`source` is only for the log. It names the application's event or, if somebody deleted that event, the link to it.
+
+`handle` is the method that the worker passed in, here `CheckCreditScore`. `Ack`, short for acknowledge, tells KurrentDB
+that this event is done. Only now does the group's position move past it.
+
+`CheckCreditScore` begins by turning the stored JSON back into a `LoanRequested`:
 
 ```csharp
 var @event = resolvedEvent.Deserialize<LoanRequested>();
-if (@event is null)
-{
-    _logger.LogError(
-        "Failed to deserialize event from '{StreamName}' in group '{GroupName}'.",
-        StreamName, GroupName);
-    await subscription.Nack(
-        PersistentSubscriptionNakEventAction.Park, "Failed to deserialize.", resolvedEvent);
-    return;
-}
 ```
 
-`Deserialize` turns the stored JSON back into a `LoanRequested`. It returns `null` when that fails, for example because
-the metadata names a class that no longer exists. Credit Check cannot do anything with such an event, and trying again
-would fail in the same way. So it **parks** it: `Nack` means "not acknowledged", and `Park` asks KurrentDB to put the
-event aside in a separate stream and go on with the next one.
+`Deserialize` throws an exception when that fails, for example because the metadata names a class that no longer exists.
+Credit Check does not catch it. [When something fails](#when-something-fails) shows who does.
 
 ## Drawing the score
 
 ```csharp
 var randomCreditScore = Random.Shared.Next(1, 10); // Credit score between 1 and 9
 var creditChecked = new CreditChecked(
-    @event!.Id, randomCreditScore, @event.Customer.NationalId, DateTimeOffset.UtcNow);
-// ...
+    @event.Id, randomCreditScore, @event.Customer.NationalId, DateTimeOffset.UtcNow);
 
 await _kurrentDBClient.AppendToStreamAsync(
     $"loanRequest-{@event.Id:N}",
@@ -145,7 +166,8 @@ await _kurrentDBClient.AppendToStreamAsync(
     [creditChecked.Serialize()],
     cancellationToken: cancellationToken);
 
-await subscription.Ack(resolvedEvent);
+_logger.LogInformation("Credit checked for '{EventId}' with score '{CreditScore}'.",
+    creditChecked.Id, creditChecked.Score);
 ```
 
 1. **Draw.** The upper bound of `Next(1, 10)` is not included, so the score is 1 to 9, each equally likely. The amount
@@ -153,52 +175,70 @@ await subscription.Ack(resolvedEvent);
 2. **Build the event.** `CreditChecked` carries the application's id, the score, the national ID and the time.
 3. **Append it to the application's own stream**, under one condition. The stream's last event must still be the
    `LoanRequested` that was just read. `EventNumber` is that event's position, 0 for the first event in a stream.
-4. **Acknowledge.** `Ack` tells KurrentDB that this event is done. Only now does the group's position move past it.
+4. **Write it to the log.** This comes after the append, so every score in the log is also in the stream.
 
-The order of the last two steps matters. If Credit Check acknowledged first and then crashed, the application would have
-no score and nobody would try again. The other way round, a crash can only cause a second delivery, and the condition in
-step 3 deals with that. [Duplicates, retries and parking](/concepts/delivery) goes through the cases.
+Then the method returns, and `ConsumeAsync` sends the ack. That order matters. If the worker acknowledged first and then
+crashed, the application would have no score and nobody would try again. The other way round, a crash can only cause a
+second delivery, and the condition in step 3 deals with that. [Duplicates, retries and parking](/concepts/delivery) goes through the cases.
 
 ::: details Why the condition matters more here than usual
 Suppose Credit Check appends the score 6 and crashes before the ack. KurrentDB delivers the same `LoanRequested` again,
 and the program draws a new number, say 2. Without the condition, the stream would hold two different scores for one
 application.
 
-With it, KurrentDB refuses the second append, because the stream has moved past revision 0. The 6 stays. The refused
-append is an exception, so the event goes to the parked stream even though the application is fine.
+With it, KurrentDB refuses the second append, because the stream has moved past revision 0. The 6 stays, and the worker
+takes the refusal as "already handled".
 :::
 
 ## When something fails
 
-Everything in the previous section runs inside a `try`. Any exception ends up here:
+An exception from `CheckCreditScore` ends up in one of two `catch` blocks in `ConsumeAsync`:
 
 ```csharp
-catch (Exception exception)
+catch (WrongExpectedVersionException)
 {
-    _logger.LogError(exception, "Failed to check credit for '{EventId}'.", @event?.Id);
+    // The answer to this event is already in the stream, so this is a second delivery.
+    logger.LogInformation("Event {EventNumber} in '{StreamId}' was already handled.",
+        source.EventNumber, source.EventStreamId);
+    await subscription.Ack(resolvedEvent);
+}
+catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+{
+    logger.LogError(exception,
+        "Failed to handle event {EventNumber} in '{StreamId}'; parking it.",
+        source.EventNumber, source.EventStreamId);
     await subscription.Nack(
         PersistentSubscriptionNakEventAction.Park, exception.Message, resolvedEvent);
 }
 ```
 
-There is one attempt per delivery. A short network problem and a hopeless event are treated alike: both are parked, with
-the exception's message as the reason. The application then stays at **Submitted** until somebody
+**The first is the refused append.** The stream has moved past the request, so the score is already there. The worker
+writes an information line, acknowledges the event and takes the next one, without the pause.
+
+**The second is everything else.** The worker **parks** the event: `Nack` means "not acknowledged", and `Park` asks
+KurrentDB to put the event aside in a separate stream and go on with the next one. There is one attempt per delivery. A
+short network problem and a hopeless event are treated alike: both are parked, with the exception's message as the
+reason. The application then stays at **Submitted** until somebody
 [replays the parked event](/operations/parked-events).
+
+Parking needs KurrentDB. If KurrentDB itself is gone, the nack fails too, the worker connects again, and the event comes
+again.
 
 | What happens | Where the event goes | What the application looks like |
 |---|---|---|
 | Score appended, ack sent | Done | Credit checked |
-| The event cannot be read | Parked | Submitted, for ever |
-| KurrentDB refuses the append because the stream moved on | Parked | Fine, it already has a score |
-| The append fails for another reason | Parked | Submitted, until a replay |
+| KurrentDB refuses the append because the stream moved on | Done, "already handled" | Fine, it already has a score |
+| The event cannot be read | Parked | Submitted, until the code can read it and somebody replays it |
+| The append fails, but KurrentDB still answers | Parked | Submitted, until a replay |
+| KurrentDB is gone | Delivered again after the reconnect | Submitted, until KurrentDB is back |
 | The program stops before the ack | Delivered again | Depends on whether the append got through |
 
 ## The two-second pause
 
-The method ends with `await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken)`. It has no technical purpose. It
-slows the sample down, so that you can follow the events on the screen.
+After the ack, `ConsumeAsync` waits with `await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken)`. The pause has no
+technical purpose. It slows the sample down, so that you can follow the events on the screen.
 
-The pause comes **after** the ack. A single application is scored as soon as it arrives. When several arrive together,
+Because it comes **after** the ack, a single application is scored as soon as it arrives. When several arrive together,
 each one waits for the pauses of those before it, because the client hands over one event at a time. Automated Applicants
 submits one application per second and Credit Check handles one every two seconds, so a short queue builds up. One copy
 of the program gets through at most 30 applications a minute.
@@ -214,19 +254,30 @@ in a handler needs a longer `messageTimeout` or a smaller buffer. [More load](/b
 
 ## What happens at the edges
 
-**KurrentDB is down when the program starts.** Listing the groups fails with a warning, and creating the group fails
-with an exception that nothing catches. The host stops and the process ends with a failure. The program does not wait for
-KurrentDB. It relies on the AppHost to start it at the right moment.
+**KurrentDB is down when the program starts.** Creating the group fails. The worker logs the error, waits two seconds and
+tries again, until KurrentDB answers. The AppHost starts the worker only when KurrentDB is ready, so under Aspire you
+rarely see this.
 
-**The connection breaks later.** The client drops the subscription and calls `SubscriptionDropped`, which writes an
-error to the log and does nothing else. The process keeps running, but it receives no more events. When KurrentDB is back,
-`/health` says **Healthy** again, because it only checks that the database answers. Only a restart brings Credit Check
-back to work. This is the weakest spot of both workers. [What happens when a part fails](/operations/failures) shows how to
-recognize it, and [What to watch in production](/beyond/monitoring) how to catch it.
+**The connection breaks later.** Everything above runs inside a loop, and this is the end of it:
+
+```csharp
+catch (Exception exception)
+{
+    logger.LogError(exception,
+        "Subscription to '{StreamName}' in group '{GroupName}' dropped; resubscribing.",
+        streamName, groupName);
+}
+
+await Task.Delay(RetryDelay, stoppingToken);
+```
+
+`RetryDelay` is two seconds. Then the loop starts over: create the group if it is missing, subscribe, read. The events
+that waited in the meantime are handed over, and nobody has to restart the program. An event whose ack got lost comes
+again and ends as "already handled". [What happens when a part fails](/operations/failures) follows this from start to
+finish.
 
 **The program is stopped.** Events that were delivered and not acknowledged go back to the group and are delivered to
-the next subscriber. If the program is in its two-second pause, the cancelled pause also ends the subscription, so the log
-may show `Subscription Dropped` with the reason `Disposed` as an error. During a normal stop that line is harmless.
+the next subscriber. The stop also ends the two-second pause, and the loop returns without an error in the log.
 
 <div class="deeper">
 

@@ -20,14 +20,15 @@ cai, liga de novo e diz "é sobre a referência 4711". O birô procura e repete 
 
 ```csharp
 var randomCreditScore = Random.Shared.Next(1, 10); // Credit score between 1 and 9
-var creditChecked = new CreditChecked(@event!.Id, randomCreditScore,
+var creditChecked = new CreditChecked(@event.Id, randomCreditScore,
     @event.Customer.NationalId, DateTimeOffset.UtcNow);
 ```
 
 [Código](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs)
 
-Depois disso, o serviço acrescenta o resultado e confirma o evento ao KurrentDB. Se algo aqui dá erro, ele
-[estaciona](/pt-BR/operations/parked-events) o evento na hora, ou seja, põe de lado para uma pessoa olhar.
+Depois disso, o serviço acrescenta o resultado, e o laço em volta dele confirma o evento ao KurrentDB. Se o score ou a
+gravação dá erro, o laço [estaciona](/pt-BR/operations/parked-events) o evento na hora, ou seja, põe de lado para uma
+pessoa olhar. Há uma exceção. Um conflito de versão conta como "já foi tratado", e o evento é confirmado.
 
 Troque a primeira linha por uma chamada web e quatro suposições deixam de valer:
 
@@ -123,7 +124,8 @@ pedido que fica em **Submitted**.
 
 O passo seguinte precisa então esperar a versão depois de `CreditCheckRequested`, não a que vem depois de
 `LoanRequested`. O código que tira a versão esperada do evento entregue muda junto. E quando o KurrentDB entrega
-`LoanRequested` pela segunda vez, o worker precisa continuar a partir do próprio bilhete em vez de falhar por causa dele.
+`LoanRequested` pela segunda vez, o worker precisa continuar a partir do próprio bilhete. O laço de hoje entenderia o
+conflito de versão como "já foi tratado" e confirmaria o evento, embora ainda não exista nenhum score.
 
 ## Quando o birô fica fora por uma hora {#when-the-bureau-is-down-for-an-hour}
 

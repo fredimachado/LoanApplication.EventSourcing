@@ -143,8 +143,8 @@ administradores podem lê-los. O usuário de um worker precisa desse direito exp
 - **Nenhum limite de requisições.** **Simulate application** pode ser chamado em laço, e cada evento fica para sempre. Um
   sistema de verdade não tem esse botão. Para outros endpoints, o ASP.NET Core tem
   [limite de requisições](https://learn.microsoft.com/aspnet/core/performance/rate-limit).
-- **Dados pessoais nos logs.** O Automated Applicants escreve o pedido inteiro no log, com o documento de identidade.
-  [Dados pessoais num log de eventos](/pt-BR/beyond/personal-data) tem a lista completa.
+- **Dados pessoais em muitos lugares.** O documento de identidade está em dois eventos, na memória da aplicação web e em
+  cada navegador aberto. [Dados pessoais num log de eventos](/pt-BR/beyond/personal-data) tem a lista completa.
 
 ## O que os eventos oferecem a você {#what-the-events-give-you}
 

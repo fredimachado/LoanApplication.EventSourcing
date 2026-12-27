@@ -142,21 +142,20 @@ depois que o KurrentDB responde ao health check.
 **O programa recebe ordem de parar no meio.** O laço verifica isso antes de cada pedido, e a pausa entre os pedidos
 termina na hora. As pessoas que ainda estão na fila não são enviadas.
 
-::: details O primeiro pedido num banco vazio pode ficar preso
+::: details O primeiro pedido pode chegar antes de o Credit Check estar pronto
 Na primeiríssima execução, os quatro programas iniciam quase ao mesmo tempo. O Credit Check precisa criar o seu
-[grupo de assinatura](/pt-BR/concepts/persistent-subscriptions) antes de receber qualquer coisa, e um grupo novo começa
-no **fim** do stream que ele lê. Um pedido que chegou a esse stream antes de o grupo existir nunca é entregue ao Credit
-Check. Ele fica em **Submitted** para sempre.
+[grupo de assinatura](/pt-BR/concepts/persistent-subscriptions) antes de receber qualquer coisa, e o pedido da Alice pode
+ser guardado antes disso. É uma corrida entre dois programas que estão iniciando.
 
-Se isso acontece com a Alice, é uma corrida entre dois programas que estão iniciando. Da segunda execução em diante não
-acontece mais, porque o grupo fica guardado no KurrentDB e lembra a posição dele.
+O resultado é o mesmo, não importa quem ganhe. O Credit Check cria o seu grupo com o primeiro evento do stream como ponto
+de partida, então recebe tudo o que foi guardado antes. Este programa não precisa saber se alguém está escutando.
 :::
 
 ::: details O que o log contém
-A linha `Appending event {EventId} to stream. {@LoanRequested}` imprime o evento inteiro, com o nome, o endereço e o
-documento de identidade. Isso é prático num exemplo com pessoas inventadas. Num banco de verdade, copiaria dados
-pessoais para os logs, onde ninguém espera encontrá-los.
-[Dados pessoais num log de eventos](/pt-BR/beyond/personal-data) trata desse tipo de problema.
+Para cada pedido há uma linha, `Appending event {EventId} to stream.`, com o id do pedido. O nome, o endereço e o
+documento de identidade não aparecem nela. As pessoas aqui são inventadas, mas num banco de verdade uma linha de log com o
+evento inteiro copiaria dados pessoais para um lugar onde ninguém espera encontrá-los. Com o id, você acha todo o resto no
+KurrentDB. [Dados pessoais num log de eventos](/pt-BR/beyond/personal-data) trata desse tipo de problema.
 
 O construtor também recebe um `IServiceScopeFactory` que o código nunca usa.
 :::

@@ -180,9 +180,8 @@ A ferramenta que roda [contêineres](#container). [docker.com](https://www.docke
 [O que instalar](/pt-BR/run/prerequisites).
 
 ### Assinatura interrompida (Dropped subscription) {#dropped-subscription}
-Uma assinatura que terminou porque a conexão caiu ou o KurrentDB parou. Neste exemplo: a aplicação web assina de novo
-sozinha, e os dois workers precisam ser reiniciados. Veja
-[O que acontece quando uma parte falha](/pt-BR/operations/failures).
+Uma assinatura que terminou porque a conexão caiu ou o KurrentDB parou. Neste exemplo: a aplicação web e os dois workers
+assinam de novo sozinhos. Veja [O que acontece quando uma parte falha](/pt-BR/operations/failures).
 
 ## E {#e}
 
@@ -252,8 +251,8 @@ contém sem os hifens. [Wikipedia](https://en.wikipedia.org/wiki/Universally_uni
 ## H {#h}
 
 ### Handler {#handler}
-O método chamado para cada evento que um programa recebe. Neste exemplo: `EventAppeared` nos dois workers. Veja
-[Credit Check](/pt-BR/services/credit-check).
+O método chamado para cada evento que um programa recebe. Neste exemplo: `CheckCreditScore` no Credit Check e
+`DecideOnCreditScore` no Decision Engine. Veja [Credit Check](/pt-BR/services/credit-check).
 
 ### Health check {#health-check}
 Uma pequena requisição que pergunta a um programa se ele está bem. Neste exemplo: `/health` também confere se o programa
@@ -457,8 +456,8 @@ Um valor de retorno que diz qual de vários desfechos aconteceu, em vez de lanç
 exemplo: `ManualDecisionResult`. Veja [Regras como funções simples](/pt-BR/concepts/business-rules).
 
 ### Nova tentativa (Retry) {#retry}
-Tentar de novo depois de uma falha. Neste exemplo: a assinatura da aplicação web faz isso, e os workers não. Eles
-estacionam o evento no primeiro erro. [Microsoft Learn](https://learn.microsoft.com/azure/architecture/patterns/retry).
+Tentar de novo depois de uma falha. Neste exemplo: uma assinatura que caiu é tentada de novo a cada dois segundos. Um
+evento que falha não é tentado de novo. O worker o estaciona no primeiro erro. [Microsoft Learn](https://learn.microsoft.com/azure/architecture/patterns/retry).
 Veja [Duplicatas, novas tentativas e estacionamento](/pt-BR/concepts/delivery).
 
 ### Revisão (Revision) {#revision}

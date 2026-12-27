@@ -21,42 +21,54 @@ position it keeps for each worker. The sample has two groups, so there are two t
 | Decision Engine | `$et-CreditChecked` | `$persistentsubscription-$et-CreditChecked::decision-engine-parked` |
 
 The web app has no tray. Its [catch-up subscription](/concepts/catch-up-subscriptions) keeps its own position, and it
-skips an event it cannot read, with a warning in its log.
+skips an event it cannot read, with an error in its log.
 
 ## What gets an event parked
 
-Every failure in a worker's handler ends in the same place:
+Both workers share the code that takes events from the group. Every failure, except one that we come to below, ends
+here:
 
 ```csharp
-catch (Exception exception)
+catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
 {
-    _logger.LogError(exception, "Failed to check credit for '{EventId}'.", @event?.Id);
-    await subscription.Nack(PersistentSubscriptionNakEventAction.Park, exception.Message, resolvedEvent);
+    logger.LogError(exception,
+        "Failed to handle event {EventNumber} in '{StreamId}'; parking it.",
+        source.EventNumber, source.EventStreamId);
+    await subscription.Nack(
+        PersistentSubscriptionNakEventAction.Park, exception.Message, resolvedEvent);
 }
 ```
 
-[Source](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs)
+[Source](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs)
 
 A **nack** is the opposite of an ack: "I did not handle this". With `Park`, KurrentDB sets the event aside at once,
 without another attempt. So a failure that lasts one second parks the event just like one that lasts for ever.
 
-| Why it was parked | The worker's log says | Can a replay help? |
-|---|---|---|
-| The write failed for a moment, such as a timeout | `Failed to check credit for` or `Failed to decide for`, with the error | Yes |
-| The event was delivered twice, and the first time worked | The same line, with a wrong expected version error | No, and nothing is missing |
-| The worker could not read the event | `Failed to deserialize event from` | Only after you fix the cause |
+The line in the log is the same for every cause. The exception below it tells them apart:
 
-There is one more way in. If a worker gives no answer for 30 seconds, KurrentDB delivers the event again, and after 10
-retries it parks the event itself. The handlers always answer, so in this sample you are unlikely to see it.
+| Why it was parked | The exception in the log | Can a replay help? |
+|---|---|---|
+| The write failed for a moment | An error from KurrentDB, such as a timeout | Yes |
+| The worker could not read the event | An error about the JSON or the .NET type | Only after you fix the cause |
+
+**A repeated event is not parked.** When an event comes a second time and the first time worked, KurrentDB refuses the
+write with a wrong expected version error. That is the one exception to the rule. The worker logs "was already handled",
+acknowledges the event and goes on.
+
+**KurrentDB has to be there.** Parking is a request to KurrentDB. If KurrentDB is down, the event is not parked. It
+waits in the group and is delivered again when the worker has connected again.
+
+There is one more way into the tray. If a worker gives no answer for 30 seconds, KurrentDB delivers the event again, and
+after 10 retries it parks the event itself. The workers always answer, so in this sample you are unlikely to see it.
 
 ## What it looks like on the page
 
 The Applications page does not know about parked events. It only shows that an application has stopped:
 
-- An application stuck on **Submitted** has a `LoanRequested` that was parked or never reached Credit Check.
+- An application stuck on **Submitted** has a `LoanRequested` that was parked or that Credit Check has not taken yet.
 - An application stuck on **Credit checked** has the same problem with `CreditChecked` and the Decision Engine.
 
-A stopped or idle worker looks the same. If every new application is stuck, suspect the worker first, as
+A stopped worker looks the same. If every new application is stuck, suspect the worker first, as
 [What happens when a part fails](/operations/failures) explains. If only one is stuck, look for a parked event.
 
 ## Find a parked event
@@ -80,16 +92,16 @@ curl http://localhost:32113/subscriptions/%24et-CreditChecked/decision-engine/in
 
 An entry in the parked stream is a link, a small event that points at the original one in `loanRequest-<id>`. The
 original stays where it was. The link's own metadata holds the reason: the words "Client explicitly NAK'ed message.",
-then the message of the error. For an event that the worker could not read, it says "Failed to deserialize." instead of
-the error. Click **JSON** next to an entry to see it under **Link metadata**.
+then the message of the exception. For an event that the worker could not read, that message names the class or the JSON
+that caused the trouble. Click **JSON** next to an entry to see it under **Link metadata**.
 
 ## Check the application first
 
 Before you send anything back, open the application's own stream, `loanRequest-<id>`, and look at its last event:
 
 - **The parked event is the last one.** The work was never done, and a replay can do it.
-- **There is already a newer event.** The work was done. The parked event is a duplicate, and a replay would fail the
-  same way and park it again.
+- **There is already a newer event.** The work was done. The write can have been stored although the answer got lost. A
+  replay does no harm: the worker logs "was already handled" and acknowledges the event, so it leaves the tray.
 
 The reason is in how the workers write. They append with the version of the event they read, so the append succeeds only
 while that event is still the last one in the stream.
@@ -125,13 +137,12 @@ are in neither place. With a connected worker that window is short.
 class, reading fails every time, and a replay only moves the event through the tray once more. Fix the code first, start
 the worker, then replay. [Changing events](/beyond/changing-events) explains how to change an event without this.
 
-**It is a duplicate.** You can leave it. To clear the tray, delete the parked stream with **Delete** in the
-**Stream Browser**. That removes the links and leaves the applications alone. Check every entry first, since the tray is
-cleared as a whole.
+**Nobody needs the work any more.** Perhaps you have submitted a new application instead. You can leave the event in the
+tray. To clear the tray, delete the parked stream with **Delete** in the **Stream Browser**. That removes the links and
+leaves the applications alone. Check every entry first, since the tray is cleared as a whole.
 
-**The event never reached the group.** An application can be stuck with nothing parked. A new group starts at the end of
-its stream, so an application that arrived before the group existed was never delivered. There is nothing to replay.
-The sample has no tool for this. In practice you submit a new application, or [reset the data](/operations/reset).
+**Nothing is parked.** Then the event itself is not the problem. It still waits in the group, because the worker is
+stopped or has no connection. There is nothing to replay. As soon as the worker is subscribed, it gets the event.
 
 ## Why park at once?
 

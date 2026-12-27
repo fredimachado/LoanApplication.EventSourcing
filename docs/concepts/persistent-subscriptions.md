@@ -3,8 +3,8 @@
 ::: tip In short
 Credit Check and Decision Engine receive their events through persistent subscriptions. KurrentDB remembers how far
 each of them got, waits for a yes or a no on every event, and sets an event aside when a worker refuses it. This page
-explains how that works, how the workers set it up, and what the settings they leave alone really mean. Two of those
-matter most: a new group skips older events, and a dropped subscription stays dropped.
+explains how that works, how the workers set it up, and what the settings they leave alone really mean. It also shows
+where a new group starts, and what a worker does when its subscription drops.
 :::
 
 ## A tray for each department
@@ -45,72 +45,64 @@ it again, and it gets everything it missed.
 
 ## How a worker sets it up
 
-Both workers do the same three steps when they start: look for the group, create it if there is none, and connect.
+Both workers use the same method for this, `ConsumeAsync` in the shared project. It creates the group, connects to it,
+and then reads messages in a loop:
 
 ```csharp
-if (subscriptions is null || !subscriptions.Any())
+await client.CreateGroupIfMissingAsync(streamName, groupName, logger, stoppingToken);
+
+await using var subscription = client.SubscribeToStream(
+    streamName, groupName, cancellationToken: stoppingToken);
+
+await foreach (var message in subscription.Messages.WithCancellation(stoppingToken))
 {
-    // ...
-    await _subscriptionsClient.CreateToStreamAsync(
-        StreamName,
-        GroupName,
-        new PersistentSubscriptionSettings(resolveLinkTos: true),
-        cancellationToken: stoppingToken);
+    switch (message)
+    {
+        // ...
+    }
 }
-// ...
-var subscription = await _subscriptionsClient.SubscribeToStreamAsync(
-    StreamName,
-    GroupName,
-    EventAppeared,
-    SubscriptionDropped,
-    cancellationToken: stoppingToken);
 ```
 
-[Source](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs)
+[Source](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs)
 
-From then on the client library calls `EventAppeared` for each event, one at a time, and `SubscriptionDropped` once if
-the connection ends.
+The `switch` handles two kinds of message. A `SubscriptionConfirmation` comes first and says that the worker is
+connected. After that comes an `Event` for each event, one at a time. The `await foreach` waits whenever there is nothing
+to read.
 
 ::: details What the setup does in the odd cases
-- **The very first start logs a warning.** KurrentDB answers "not found" when a stream has no groups at all. The client
-  turns that into an exception, so the worker logs "Failed to list subscriptions for '$et-LoanRequested' in group
-  'credit-check'." with a stack trace, and then creates the group. That is normal.
-- **The check is for any group on the stream.** `subscriptions.Any()` doesn't look at the group's name. If someone adds
-  another group to `$et-LoanRequested` first, Credit Check finds that one, skips the creation, and fails to connect to a
-  group that doesn't exist.
-- **A group that exists can't be created twice.** If listing fails for another reason, such as a timeout, the worker
-  tries to create a group that is already there and KurrentDB refuses. That exception leaves `ExecuteAsync`, and .NET
-  then [stops the program](https://learn.microsoft.com/dotnet/api/microsoft.extensions.hosting.hostoptions.backgroundserviceexceptionbehavior)
-  by default.
+- **The group exists already.** That is the normal case on every start but the first. KurrentDB answers "already exists",
+  and the worker ignores that answer and connects.
+- **Two copies start at the same moment.** Both try to create the group. One succeeds, the other gets "already exists",
+  and both connect.
+- **Another group exists on the same stream.** It makes no difference. The worker creates the group with its own name.
+- **KurrentDB can't be reached.** The worker logs an error, waits two seconds and starts again from the first line.
 :::
 
 ## Where a new group starts
 
-The code sets one option, `resolveLinkTos`. It doesn't say where the group should start reading, and the default is
-**the end of the stream**. A new group gets only the events added after the group was created.
+When a group is created, somebody has to say where it starts reading. The default is **the end of the stream**: a new
+group gets only the events added after it was created. Events stored before that are never handed to anyone, however
+often the worker restarts.
 
-After the first start this doesn't matter, because the group exists and remembers its place. It matters once: for events
-stored before the group first existed. Nobody ever hands those to the worker, however often it restarts. An application
-like that stays at Submitted for ever.
-
-::: warning This can happen on the very first run
-With Aspire, all the services start at the same time as soon as KurrentDB is ready. Automated Applicants stores its
-first application at once. If it gets there before Credit Check has created its group, that application is never
-scored. The same can happen one step later, between Credit Check and Decision Engine. Later runs are safe, because the
-groups already exist, until you [reset the data](/operations/reset). The [deployment](/run/kedgr) avoids it by starting
-Automated Applicants last.
-:::
-
-One more argument would make the group start at the first event instead. This is a sketch, not the repository's code:
+For this sample that would be wrong. With Aspire, all the services start as soon as KurrentDB is ready, and Automated
+Applicants stores its first application at once. If it got there before Credit Check had created its group, nobody would
+ever score that application. So the code asks for the beginning:
 
 ```csharp
-// Not in the repository.
 new PersistentSubscriptionSettings(resolveLinkTos: true, startFrom: StreamPosition.Start)
 ```
 
-With this, a group that is deleted and created again also gets the whole history again. That does no harm to the
-applications, for the reason explained in [Duplicates, retries and parking](/concepts/delivery), but every old event
-would then end up parked.
+Now it doesn't matter who comes first. A new group begins at the first event of its stream and works its way forward.
+From then on the group remembers its place, and a restarted worker continues there.
+
+The other side of this choice: a group that is deleted and created again gets the whole history again. That does no harm
+to the applications. KurrentDB refuses every second answer, and the worker writes "already handled" and goes on, as
+[Duplicates, retries and parking](/concepts/delivery) explains.
+
+::: details The default is not a mistake
+Starting at the end is right for a consumer that only cares about news. Think of a new worker that sends an email for
+each approved application. Started at the beginning, it would write to every customer of the last years.
+:::
 
 ## Ack, nack and silence
 
@@ -150,11 +142,11 @@ sample runs one copy of each worker. [More load](/beyond/scaling) looks at what 
 
 ## The settings left at their defaults
 
-These are the defaults of the .NET client in the version the sample uses, 1.6.1:
+The code sets `resolveLinkTos` and `startFrom`, and leaves the rest alone. These are the defaults of the .NET client in
+the version the sample uses, 1.6.1:
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `startFrom` | The end | Where a new group begins |
 | `messageTimeout` | 30 seconds | How long KurrentDB waits for an answer |
 | `maxRetryCount` | 10 | How often it sends an event again before parking it |
 | `consumerStrategyName` | `RoundRobin` | Deals events out evenly between the connected workers |
@@ -173,8 +165,8 @@ when KurrentDB sends it, not when the worker gets to it, and up to 10 are sent a
 KurrentDB sends the next event as soon as one is acknowledged, which is before the pause. In a full buffer that event
 waits for ten pauses, so its answer comes about 20 seconds after it was sent. That is inside the 30. With a pause of 4
 seconds it would be about 40. Events would then time out while they wait their turn, and KurrentDB would send them
-again. Each repeat ends in a refused append and an error in the log, and takes one more pause. When you make a worker
-slower, lower `bufferSize` or raise `messageTimeout` with it.
+again. Each repeat ends in a refused append and an "already handled" line in the log. When you make a worker slower,
+lower `bufferSize` or raise `messageTimeout` with it.
 :::
 
 ::: details The group's own bookmark is saved late, and that shows when KurrentDB restarts
@@ -183,40 +175,53 @@ least 10 more events are finished, and not within 2 seconds of the last save. Ku
 [says so](https://docs.kurrent.io/server/v26.1/features/persistent-subscriptions.html), and warns that
 events can be received again. So when KurrentDB itself restarts, one of two things happens:
 
-- **There is a saved position.** The group goes back to it, and hands out again the events finished since. The workers
-  can't add them twice, so they park them.
+- **There is a saved position.** The group goes back to it, and hands out again the events finished since.
 - **There is none yet,** because the group never finished 10 events in one run of KurrentDB. The group then starts as
-  it did when it was new, at the end of the stream. Events that were still waiting are not handed out.
+  it did when it was new, at the first event of the stream, and hands out all of them again.
 
-The second case is easy to reach in a sample that adds four applications at a time: stop Credit Check, add an
-application, then stop and start the KurrentDB container with Docker. (The Aspire dashboard would
-[replace it with an empty one](/run/aspire).) It follows from how the server
+Either way nothing is lost, and the workers can't add anything twice. For each repeated event they log "already handled"
+and acknowledge it.
+
+The second case is easy to reach in a sample that adds four applications at a time: stop and start the KurrentDB
+container with Docker, and read the log of Credit Check. (The Aspire dashboard would
+[replace the container with an empty one](/run/aspire).) It follows from how the server
 [loads a group](https://github.com/kurrent-io/KurrentDB/blob/v26.1.1/src/KurrentDB.Core/Services/PersistentSubscription/PersistentSubscription.cs).
-Starting the group from `StreamPosition.Start` closes this gap too.
 :::
 
 ## When the subscription drops
 
-The connection between a worker and its group can end: KurrentDB restarts, the network breaks, or the worker's own code
-throws. The client library then calls `SubscriptionDropped`, and this is all it does:
+The connection between a worker and its group can end: KurrentDB restarts, or the network breaks. The `await foreach`
+then throws an exception. Everything in `ConsumeAsync` sits inside a loop, so the worker logs the error, waits and
+starts over:
 
 ```csharp
-private void SubscriptionDropped(PersistentSubscription subscription, SubscriptionDroppedReason reason, Exception? exception)
+while (!stoppingToken.IsCancellationRequested)
 {
-    _logger.LogError(exception, "Subscription Dropped for '{EventStoreStream}' with reason '{SubscriptionDroppedReason}'.", subscription.SubscriptionId, reason);
+    try
+    {
+        // ...
+    }
+    // ...
+    catch (Exception exception)
+    {
+        logger.LogError(exception,
+            "Subscription to '{StreamName}' in group '{GroupName}' dropped; resubscribing.",
+            streamName, groupName);
+    }
+
+    await Task.Delay(RetryDelay, stoppingToken);
 }
 ```
 
-It writes one line to the log. Nothing connects again. The worker's program keeps running, but it receives no more
-events until someone restarts it.
+`RetryDelay` is two seconds. As long as KurrentDB is away, the worker writes this error again and again. When KurrentDB
+answers, the worker logs "Subscribed to '$et-LoanRequested' in group 'credit-check'…" and gets what waited in the group.
+Nobody has to restart it.
 
-Its health check doesn't notice. `/health` asks whether KurrentDB can be reached, not whether the worker is
-subscribed, so once KurrentDB is back the worker reports that it is healthy while it does nothing. The events are safe
-in the meantime. They wait in the group, and the restarted worker gets them, apart from the restart case in the box
-above.
+The health check says less than you might think. `/health` asks whether KurrentDB can be reached, not whether the worker
+is subscribed. The two can differ for a moment, until the next try.
 
-The web app handles the same problem with a loop that subscribes again, as
-[Catch-up subscriptions](/concepts/catch-up-subscriptions) shows. The workers could use the same loop.
+The web app's catch-up subscription uses the same kind of loop, as
+[Catch-up subscriptions](/concepts/catch-up-subscriptions) shows.
 [What happens when a part fails](/operations/failures) follows this failure from start to finish.
 
 <div class="deeper">

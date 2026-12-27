@@ -86,19 +86,21 @@ Applications that already have a decision keep it, because nothing goes back ove
 
 ## How it differs from Credit Check
 
-The two programs were built from the same pattern. `Program.cs` differs only in the service's name and namespace. The
-service creates its group if there is none, subscribes, handles one event at a time, appends, and acknowledges.
-[Credit Check](/services/credit-check) goes through those steps slowly. These are the differences:
+The two programs were built from the same pattern. `Program.cs` differs only in the service's name and namespace. Both
+services pass one method to `ConsumeAsync` in the shared project. It creates the group if there is none, subscribes,
+hands over one event at a time and acknowledges it. [Credit Check](/services/credit-check) goes through those steps
+slowly. These are the differences:
 
 | | Credit Check | Decision Engine |
 |---|---|---|
 | Reads | `$et-LoanRequested` | `$et-CreditChecked` |
 | Subscription group | `credit-check` | `decision-engine` |
+| Method it passes to `ConsumeAsync` | `CheckCreditScore` | `DecideOnCreditScore` |
 | Appends | Always `CreditChecked` | One of three events |
 | Same input again | A new random score | The same answer |
 | Writes a log line for each result | Yes | No, only for errors |
 
-The fourth row is worth a second look. A program that gives the same answer for the same input is easier to live with.
+The fifth row is worth a second look. A program that gives the same answer for the same input is easier to live with.
 If Decision Engine handles one score twice, the second answer cannot contradict the first. Credit Check has no such
 luck, because it draws a new number each time.
 
@@ -114,9 +116,9 @@ await _kurrentDBClient.AppendToStreamAsync(
     StreamState.StreamRevision(resolvedEvent.Event.EventNumber),
     [decisionEvent.Serialize()],
     cancellationToken: cancellationToken);
-
-await subscription.Ack(resolvedEvent);
 ```
+
+This is the end of `DecideOnCreditScore`. When it returns, `ConsumeAsync` acknowledges the event.
 
 The score is normally the second event in the application's stream, so its revision is 1. The append says "add this only
 if the last event is still number 1". If anything else has been added since, KurrentDB refuses, and the application
@@ -133,20 +135,20 @@ hear about the answer. The underwriter's `LoanApproved` or `LoanDenied` comes fr
 ## What happens at the edges
 
 **The event cannot be read, or the append fails.** The event is parked, exactly as in Credit Check. The log says
-`Failed to decide for '{EventId}'.` with the exception. The application stays at **Credit checked**, and the page counts it
+`Failed to handle event 1 in 'loanRequest-…'; parking it.` with the exception. The application stays at **Credit checked**, and the page counts it
 as in progress. [Parked events](/operations/parked-events) shows how to find it and hand it over again.
 
 **The same score is delivered twice.** This happens when the program stops between the append and the ack. The second
-append is refused, because the stream already holds the decision. The event is then parked, although nothing is wrong with
-the application. Replaying it changes nothing: it is refused and parked again. You can leave it there.
+append is refused, because the stream already holds the decision. The worker writes `Event 1 in 'loanRequest-…' was
+already handled.` to the log, acknowledges the event and goes on. The application is fine, and nobody has to do anything.
 
-**The group is new and the stream is not.** Like Credit Check, Decision Engine creates its group at the end of
-`$et-CreditChecked`. On an empty database Credit Check needs a moment to write the first score, so the group is usually
-there in time. Nothing in the code guarantees it.
+**The group is new and the stream is not.** Like Credit Check, Decision Engine lets a new group begin at the first event
+of its stream, `$et-CreditChecked`. Scores that were stored before the program ran for the first time get their decision
+too.
 
-**The subscription drops.** The program logs an error and keeps running without receiving anything. Scores pile up in
-`$et-CreditChecked`, and applications stop at **Credit checked**. The group keeps its position in KurrentDB, so after a
-restart the program works through what it missed. If KurrentDB itself was restarted, a few events may be skipped or
+**The subscription drops.** The program logs an error and subscribes again every two seconds, until it works. In the
+meantime scores pile up in `$et-CreditChecked`, and applications stop at **Credit checked**. The group keeps its position
+in KurrentDB, so the program then works through what it missed. If KurrentDB itself was restarted, some events may be
 delivered twice. [What happens when a part fails](/operations/failures) explains when.
 
 **Two events arrive together.** The second waits for the two-second pause of the first. The pause is there to make the

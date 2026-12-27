@@ -38,8 +38,9 @@ return new EventData(
 
 So the class name is stored twice: the short name as the event's type, such as `CreditChecked`, and the full name with
 its namespace and assembly in `EventClrTypeName`. Reading goes the other way. It looks up the class by the full name
-and fills it from the JSON. If anything fails, it returns `null`, the worker
-[parks](/operations/parked-events) the event, and the web app skips it.
+and fills it from the JSON. If anything fails, it throws an exception. The worker then
+[parks](/operations/parked-events) the event with the exception's message as the reason. The web app writes an error to
+its log and skips the event.
 
 ## What each change does to old events
 
