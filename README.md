@@ -4,6 +4,12 @@ This .NET sample demonstrates event sourcing with KurrentDB by simulating how lo
 
 Inspired by the [Kurrent loan application sample in Python](https://github.com/kurrent-io/samples/tree/main/LoanApplication/Python).
 
+**Read the documentation: [fredimachado.github.io/LoanApplication.EventSourcing](https://fredimachado.github.io/LoanApplication.EventSourcing/)**
+
+The site starts with the sample in plain words, then goes as deep as you want: one page per idea, one page per program, what happens when a part fails, and a full reference. It assumes no prior knowledge of event sourcing. It is also in Brazilian Portuguese: [fredimachado.github.io/LoanApplication.EventSourcing/pt-BR](https://fredimachado.github.io/LoanApplication.EventSourcing/pt-BR/).
+
+The same pages also come as a PDF book, to read offline or from start to end: [download the latest book in English](https://github.com/fredimachado/LoanApplication.EventSourcing/releases/latest/download/LoanApplication-en.pdf), or [in Brazilian Portuguese](https://github.com/fredimachado/LoanApplication.EventSourcing/releases/latest/download/LoanApplication-pt-BR.pdf).
+
 ## How a loan application moves through the system
 
 1. **Automated Applicants** submits four predefined sample applications each time it runs, assigns each a fresh ID, and exits. Each application starts with a `LoanRequested` event.
@@ -44,14 +50,14 @@ Open **How it works** to watch applications travel through the system live. Each
 
 ![The How it works page in 2D while Automated Applicants submits its four applications: each event travels through KurrentDB to Credit Check and the Decision Engine, ending at Approved, Denied or the underwriter](docs/images/how-it-works.gif)
 
-## Deploy with Berthy
+## Deploy with Kedgr
 
-[Berthy](https://berthy.pages.dev/) deploys the sample to a server using the `berthy*.yml` manifests in the repository root.
+[Kedgr](https://kedgr.com/) deploys the sample to a server using the manifests in `.kedgr/`. [Deploy to a server](https://fredimachado.github.io/LoanApplication.EventSourcing/run/kedgr) explains each step, and what to change for a server and domain of your own.
 
 If `dev` needs an agent, run the setup command from the repository root with your SSH user and the server’s private IP address.
 
 ```powershell
-berthy setup -e dev --host ops@10.0.0.5 --listen 10.0.0.5:7710
+kedgr setup -e dev --host ops@10.0.0.5 --listen 10.0.0.5:7710
 ```
 
 Publish the four images to GHCR using credentials with permission to push to the packages. This PowerShell example targets an x64 Linux server.
@@ -71,30 +77,30 @@ foreach ($app in $images.Keys) {
 }
 ```
 
-Store a GHCR token that can pull all four images. The dev overlay publishes Underwriting at [loan-dev.skynet.homes](https://loan-dev.skynet.homes) through a Berthy-managed Cloudflare Tunnel. If the `loan-application/dev` context does not already have your Cloudflare token, store the existing token with `berthy secret set CLOUDFLARE_API_TOKEN -e dev`. It needs permission to edit the account’s tunnels and DNS for `skynet.homes`.
+Store a GHCR token that can pull all four images. The dev overlay publishes Underwriting at [loan-dev.skynet.homes](https://loan-dev.skynet.homes) through a Cloudflare Tunnel that Kedgr manages. If the `loan-application/dev` context does not already have your Cloudflare token, store the existing token with `kedgr secret set CLOUDFLARE_API_TOKEN -e dev`. It needs permission to edit the account’s tunnels and DNS for `skynet.homes`.
 
 ```powershell
-berthy secret set GHCR_TOKEN --registry ghcr.io -e dev
-berthy config validate -e dev
-berthy ingress apply -e dev
-berthy deploy -e dev --version credit-check=v0.1.0 --version decision-engine=v0.1.0 --version underwriting-webapp=v0.1.0
-berthy ingress status -e dev
-berthy logs automated-applicants -e dev
+kedgr secret set GHCR_TOKEN --registry ghcr.io -e dev
+kedgr config validate -e dev
+kedgr ingress apply -e dev
+kedgr deploy -e dev --version credit-check=v0.1.0 --version decision-engine=v0.1.0 --version underwriting-webapp=v0.1.0
+kedgr ingress status -e dev
+kedgr logs automated-applicants -e dev
 ```
 
-A full deploy starts KurrentDB first, then the workers and web app, then AutomatedApplicants. Berthy may finish the deploy while the seed is still running. For later releases, update the seed image reference in `deploy/automated-applicants.yml` when it changes. Deploy individual image apps for updates that should leave the seed job alone.
+A full deploy starts KurrentDB first, then the workers and web app, then AutomatedApplicants. Kedgr may finish the deploy while the seed is still running. For later releases, update the seed image reference in `.kedgr/compose/automated-applicants.yml` when it changes. Deploy individual image apps for updates that should leave the seed job alone.
 
 KurrentDB stores events in a named volume on the private environment network. The published dev web UI has no application sign-in and is intended for sample data.
 
-The `prod` overlay is for a protected Berthy environment. Use image digests in place of tags for the three `--version` flags and store the registry token in `prod` as well.
+The `prod` overlay is for a protected Kedgr environment. Use image digests in place of tags for the three `--version` flags and store the registry token in `prod` as well.
 
 ### Generate more sample applications
 
 After the first deploy to `dev`, restart AutomatedApplicants to submit four more sample loan applications with fresh IDs. The one-shot job exits after each batch.
 
 ```powershell
-berthy restart automated-applicants -e dev
-berthy logs automated-applicants -e dev
+kedgr restart automated-applicants -e dev
+kedgr logs automated-applicants -e dev
 ```
 
 Look for `All loan requests have been appended to the stream.` in the latest logs to confirm the batch completed.

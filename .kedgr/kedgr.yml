@@ -1,4 +1,5 @@
 project: loan-application
+min_version: "3.3.0"
 
 registries:
   ghcr.io:
@@ -8,7 +9,7 @@ registries:
 apps:
   kurrentdb:
     kind: compose
-    file: deploy/kurrentdb.yml
+    file: compose/kurrentdb.yml
     stateful: true
 
   credit-check:
@@ -64,7 +65,7 @@ apps:
   # Seed sample applications after the consumers are up on a full deploy.
   automated-applicants:
     kind: compose
-    file: deploy/automated-applicants.yml
+    file: compose/automated-applicants.yml
     depends_on: [credit-check, decision-engine, underwriting-webapp]
     env:
       plain:

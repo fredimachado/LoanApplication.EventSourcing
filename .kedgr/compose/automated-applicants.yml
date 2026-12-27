@@ -4,9 +4,9 @@ services:
     restart: 'no'
     environment:
       ConnectionStrings__eventstore: ${ConnectionStrings__eventstore:?ConnectionStrings__eventstore must be set}
-    networks: [berthy]
+    networks: [kedgr]
 
 networks:
-  berthy:
+  kedgr:
     external: true
-    name: ${BERTHY_NETWORK:?BERTHY_NETWORK must be set}
+    name: ${KEDGR_NETWORK:?KEDGR_NETWORK must be set}
