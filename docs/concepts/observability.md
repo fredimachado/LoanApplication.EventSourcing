@@ -96,17 +96,21 @@ For an application made with the "Simulate application" button, that gives:
 ```mermaid
 flowchart TB
   subgraph T1["Trace 1"]
+    direction LR
     A["POST simulate"] --> B["Append LoanRequested"]
     B --> C["Received by Credit Check"]
     B --> D["Received by Underwriting"]
   end
   subgraph T2["Trace 2"]
+    direction LR
     E["Append CreditChecked"] --> F["Received by Decision Engine"]
     E --> G["Received by Underwriting"]
   end
   subgraph T3["Trace 3"]
+    direction LR
     H["Append the decision"] --> I["Received by Underwriting"]
   end
+  T1 ~~~ T2 ~~~ T3
 ```
 
 One loan application is three traces and not one. If a person has to decide, their request makes a fourth. The "received"

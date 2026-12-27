@@ -96,17 +96,21 @@ Para um pedido feito com o botão "Simulate application", o resultado é este:
 ```mermaid
 flowchart TB
   subgraph T1["Trace 1"]
+    direction LR
     A["POST simulate"] --> B["Escrita de LoanRequested"]
     B --> C["Recebido pelo Credit Check"]
     B --> D["Recebido pelo Underwriting"]
   end
   subgraph T2["Trace 2"]
+    direction LR
     E["Escrita de CreditChecked"] --> F["Recebido pelo Decision Engine"]
     E --> G["Recebido pelo Underwriting"]
   end
   subgraph T3["Trace 3"]
+    direction LR
     H["Escrita da decisão"] --> I["Recebido pelo Underwriting"]
   end
+  T1 ~~~ T2 ~~~ T3
 ```
 
 Um pedido de empréstimo são três traces, e não um. Se uma pessoa precisa decidir, a requisição dela cria um quarto. O span
