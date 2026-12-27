@@ -47,6 +47,7 @@ The two `CommunityToolkit` packages belong to the
 | `Aspire.Hosting.AppHost` | 17.0.0 | The core of an AppHost | The AppHost project |
 | `Aspire.Hosting.Dotnet` | 17.0.0 | Lets the AppHost start .NET projects | `AddDotnetProject` |
 | `CommunityToolkit.Aspire.Hosting.KurrentDB` | 17.0.0 | Lets the AppHost start KurrentDB | `AddKurrentDB` |
+| `YamlDotNet` | 18.1.2 | Reads and writes YAML files. Aspire needs it. | Named in the AppHost only to replace the version Aspire brings, which has a [known vulnerability](https://github.com/advisories/GHSA-r5w3-c3gf-w53h) |
 | [Docker](https://docs.docker.com/get-started/docker-overview/) | Not pinned | Runs containers | KurrentDB runs in one |
 
 [What to install](/run/prerequisites) says what you need before the first start.

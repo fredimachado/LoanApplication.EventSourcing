@@ -10,6 +10,8 @@
     <PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.0" />
     <PackageReference Include="Aspire.Hosting.Dotnet" Version="17.0.0" />
     <PackageReference Include="CommunityToolkit.Aspire.Hosting.KurrentDB" Version="17.0.0" />
+    <!-- Only here to replace the 18.1.0 that Aspire brings (CVE-2026-142212). Remove it when Aspire asks for 18.1.2 or later. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\LoanApplication.EventSourcing.AutomatedApplicants\LoanApplication.EventSourcing.AutomatedApplicants.csproj" />
