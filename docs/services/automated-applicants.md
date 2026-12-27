@@ -142,20 +142,20 @@ KurrentDB answers its health check.
 **The program is told to stop in the middle.** The loop checks for that before each application, and the pause between
 applications ends at once. The people still in the queue are not submitted.
 
-::: details The first application on an empty database can get stuck
+::: details The first application can arrive before Credit Check is ready
 On the very first run, all four programs start at about the same time. Credit Check has to create its
-[subscription group](/concepts/persistent-subscriptions) before it receives anything, and a new group starts at the
-**end** of the stream it reads. An application that reached that stream before the group existed is never handed to
-Credit Check. It stays at **Submitted** for ever.
+[subscription group](/concepts/persistent-subscriptions) before it receives anything, and Alice's application may be
+stored before that. It is a race between two programs that are both starting.
 
-Whether that happens to Alice is a race between two programs that are both starting. From the second run on it cannot
-happen, because the group is stored in KurrentDB and remembers its position.
+The result is the same whoever wins. Credit Check creates its group with the first event of the stream as the starting
+point, so it gets everything that was stored before. This program doesn't have to know whether anybody is listening.
 :::
 
 ::: details What the log contains
-The line `Appending event {EventId} to stream. {@LoanRequested}` prints the whole event, with the name, the address and
-the national ID. That is handy in a sample with made-up people. In a real bank it would copy personal data into the
-logs, where nobody expects it. [Personal data in an event log](/beyond/personal-data) is about this kind of problem.
+For each application there is one line, `Appending event {EventId} to stream.`, with the application's id. The name, the
+address and the national ID are not in it. The people here are made up, but in a real bank a log line with the whole
+event would copy personal data to a place where nobody expects it. With the id you can find everything else in
+KurrentDB. [Personal data in an event log](/beyond/personal-data) is about this kind of problem.
 
 The constructor also takes an `IServiceScopeFactory` that the code never uses.
 :::

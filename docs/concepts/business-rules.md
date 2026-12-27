@@ -34,6 +34,10 @@ public static ManualDecisionResult Decide(LoanApplicationView? application, Deci
     if (string.IsNullOrWhiteSpace(underwriter) || string.IsNullOrWhiteSpace(reason))
         return new ManualDecisionResult.Invalid("Enter an underwriter name and a reason.");
 
+    // JSON may carry any number for an enum, so 7 gets this far.
+    if (!Enum.IsDefined(outcome))
+        return new ManualDecisionResult.Invalid("Choose Approve or Deny.");
+
     // ... build LoanApproved or LoanDenied
     return new ManualDecisionResult.Accepted(decision, application.StreamRevision);
 }
@@ -92,12 +96,12 @@ jumps past all the code between the `throw` and the `catch`. From the outside yo
 callers forget to handle it.
 
 The rule of thumb in this code: an answer that the user can cause is a value, and a mistake in the program is an
-exception. `Decide` has one of those too. An outcome that is neither Approve nor Deny throws an
-`ArgumentOutOfRangeException`.
+exception. `Decide` has both.
 
-A request can reach that line. The JSON setting for enums accepts numbers as well as names, so
-`{"decision": 5, "underwriter": "Jane", "reason": "x"}` for an application that waits for review ends as a 500 and not as
-a 400. No harm is done, because nothing is stored, but a 400 would be the better answer.
+The JSON setting for enums accepts numbers as well as names, so a request can carry `"decision": 7`. That is a mistake
+of the user, and `Enum.IsDefined` turns it into the value `Invalid`. Further down, the `switch` that builds the event
+knows only Approve and Deny, and throws an `ArgumentOutOfRangeException` for anything else. Nothing reaches that line
+today. It would fire if someone added a third outcome to the enum and forgot the event for it.
 :::
 
 ## The time comes in from outside

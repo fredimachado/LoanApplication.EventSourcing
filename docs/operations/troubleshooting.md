@@ -2,8 +2,8 @@
 
 ::: tip In short
 The problems people can meet when they run this sample, each with the symptom you see, the cause and the fix. Many of
-them come down to one program that is stopped, or that is running but no longer listening. The longer explanations are
-on other pages, and each entry links to them.
+them come down to one program that is stopped, or to a database that nobody can reach. The longer explanations are on
+other pages, and each entry links to them.
 :::
 
 ## First, see what is running
@@ -53,34 +53,33 @@ running, open its log from the dashboard and look for the last error.
 - **Cause.** The web app uses the .NET development certificate, and your computer does not trust it yet.
 - **Fix.** Run `dotnet dev-certs https --trust` once and restart the browser.
 
-### A worker logs "Failed to list subscriptions" on the first start
+### A worker logs "dropped; resubscribing" again and again
 
-- **Symptom.** Credit Check or the Decision Engine logs a warning with a long error right after the first start.
-- **Cause.** The worker asks KurrentDB which subscription groups exist. On an empty database there are none, and
-  KurrentDB answers with an error instead of an empty list.
-- **Fix.** None needed. The next lines should say "Creating subscription for" and "Subscribed to". If they do not come,
-  read the error that follows.
+- **Symptom.** Credit Check or the Decision Engine logs an error every few seconds. It starts with "Subscription to" and
+  ends with "dropped; resubscribing."
+- **Cause.** The worker cannot reach KurrentDB. It tries again two seconds after each failure, and it logs every failure.
+- **Fix.** Check that `eventstore` is running. If its container is stopped,
+  [start it with Docker](/operations/failures#kurrentdb-stops). The worker needs no restart. It logs "Subscribed to" when
+  it is connected again.
 
 ## On the Applications page
 
 ### Every new application stays on Submitted
 
 - **Symptom.** New applications appear, but none gets a score.
-- **Cause.** Credit Check is stopped, or it is running but its subscription has ended. The second case happens after
-  KurrentDB was stopped or restarted. Its log then has a line that starts with "Subscription Dropped for", and nothing
-  after it. The resource still shows Running.
-- **Fix.** Restart `credit-check` from the dashboard, and `decision-engine` too, since the same thing happened to it.
-  [What happens when a part fails](/operations/failures) explains why they do not reconnect.
+- **Cause.** Credit Check is stopped. Or it is running, but it cannot handle its events, and parks each one with the line
+  "Failed to handle event" in its log.
+- **Fix.** Start `credit-check` from the dashboard. It works through everything that waited. If it was running all the
+  time, read the exception in its log and look up the line under [In the logs](#in-the-logs).
 
 If applications get a score but stay on **Credit checked**, the same applies to the Decision Engine alone.
 
 ### One application is stuck, others go through
 
 - **Symptom.** One application stays on **Submitted** or **Credit checked** while newer ones get a decision.
-- **Cause.** Its event was [parked](/operations/parked-events), which means set aside after an error. Or it arrived
-  before the worker had created its subscription group, which can happen to the first application on an empty database.
-- **Fix.** Look for a parked event and replay it. If there is none, the event was never delivered and there is nothing
-  to replay. Click **Simulate application** to get a new one.
+- **Cause.** Its event was [parked](/operations/parked-events), which means set aside after an error. The worker makes
+  one attempt per event, so a problem that lasted a second is enough.
+- **Fix.** Look for the parked event and replay it.
 
 ### The page says "Waiting for the read model"
 
@@ -95,9 +94,9 @@ If applications get a score but stay on **Credit checked**, the same applies to 
 
 - **Symptom.** The message appears next to **Simulate application** or above the decision form.
 - **Cause.** The web app could not write to KurrentDB. The list still shows, because it is in the web app's memory.
-- **Fix.** Start KurrentDB's container with `docker start`, then restart both workers.
-  [KurrentDB stops](/operations/failures#kurrentdb-stops) has the commands. Do not start `eventstore` from the
-  dashboard, because that gives you a new, empty database.
+- **Fix.** Start KurrentDB's container with `docker start`. [KurrentDB stops](/operations/failures#kurrentdb-stops) has
+  the commands. The web app and the workers connect again by themselves. Do not start `eventstore` from the dashboard,
+  because that gives you a new, empty database.
 
 ### "Could not reach the web app."
 
@@ -116,7 +115,7 @@ If applications get a score but stay on **Credit checked**, the same applies to 
 ::: details Deeper: the second message comes back every time
 If it returns on every try and the application's timeline does not change, the web app is behind the database for good.
 That happens when the stream holds an event the web app could not read or does not know. It skipped the event, so it
-keeps expecting an older version. Its log has a warning that starts with "Skipping event", or nothing if the event was
+keeps expecting an older version. Its log has an error that starts with "Skipping event", or nothing if the event was
 read but has no rule in the code. [Changing events](/beyond/changing-events) explains how you get there and how to
 avoid it.
 :::
@@ -144,8 +143,7 @@ avoid it.
 - **Symptom.** You removed the KurrentDB container, but the page shows applications from before.
 - **Cause.** An open page only adds and updates rows. If they are still there after a reload, the web app was never
   restarted and holds them in memory.
-- **Fix.** Reload the page. If that is not enough, restart `underwriting-webapp`. Restart both workers too, because their
-  subscriptions ended with the old container.
+- **Fix.** Reload the page. If that is not enough, restart `underwriting-webapp`. The workers need no restart.
 
 ## On the How it works page
 
@@ -165,18 +163,27 @@ avoid it.
 
 ## In the logs
 
-### "Subscription Dropped" while the sample is stopping
+### "Failed to handle event"
 
-- **Symptom.** A worker logs this at the Error level just as you stop the AppHost.
-- **Cause.** Stopping a worker ends its subscription, and the same method logs every ending as an error.
-- **Fix.** None needed. The line matters only when the worker keeps running after it.
+- **Symptom.** A worker logs an error like "Failed to handle event 0 in 'loanRequest-…'; parking it."
+- **Cause.** The worker could not read the event or could not write its result, and it parked the event. The exception
+  below the line says which of the two it was.
+- **Fix.** Follow [Parked events](/operations/parked-events).
 
-### "Failed to check credit" or "Failed to decide"
+### "was already handled"
 
-- **Symptom.** A worker logs one of these with an error.
-- **Cause.** The worker could not write its result, and it parked the event. If the error is about a wrong expected
-  version, the application already had its next event and the delivery was a duplicate.
-- **Fix.** Follow [Parked events](/operations/parked-events). A duplicate needs nothing.
+- **Symptom.** A worker logs lines like "Event 0 in 'loanRequest-…' was already handled.", often many in a row after
+  KurrentDB was restarted.
+- **Cause.** KurrentDB delivered events again that the worker had finished before.
+  [Duplicates, retries and parking](/concepts/delivery) explains why that happens.
+- **Fix.** None needed. The applications have their score or their decision, and nothing was stored twice.
+
+### "Skipping event"
+
+- **Symptom.** The web app logs an error like "Skipping event 1 in 'loanRequest-…': the read model could not apply it."
+- **Cause.** The web app could not read the event, or its own code failed on it. It goes on with the next event, so the
+  application on the page may be behind.
+- **Fix.** Correct the code, then restart `underwriting-webapp`. It reads all events again from the beginning.
 
 <div class="deeper">
 

@@ -81,6 +81,10 @@ if (application.Status != ApplicationStatus.PendingManualReview)
 
 if (string.IsNullOrWhiteSpace(underwriter) || string.IsNullOrWhiteSpace(reason))
     return new ManualDecisionResult.Invalid("Enter an underwriter name and a reason.");
+
+// JSON may carry any number for an enum, so 7 gets this far.
+if (!Enum.IsDefined(outcome))
+    return new ManualDecisionResult.Invalid("Choose Approve or Deny.");
 ```
 
 A ordem define qual mensagem você recebe quando várias coisas estão erradas. Num pedido já aprovado, um motivo em branco
@@ -94,7 +98,7 @@ return new ManualDecisionResult.Accepted(decision, application.StreamRevision);
 ```
 
 `ManualDecision.Decide` não toca no banco de dados, no relógio nem na web. Ela recebe a hora como argumento e diz o que
-deve acontecer. Isso a torna fácil de testar, e o repositório tem [cinco testes](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests/ManualDecisionTests.cs) para ela.
+deve acontecer. Isso a torna fácil de testar, e o repositório tem [seis testes](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests/ManualDecisionTests.cs) para ela.
 [Regras como funções simples](/pt-BR/concepts/business-rules) explica o estilo.
 
 ## De um resultado a uma resposta {#from-a-result-to-an-answer}
@@ -105,7 +109,7 @@ A função devolve um de quatro **tipos de resultado**, e o endpoint transforma 
 |---|---|---|
 | `NotFound` | `404` | Sem corpo |
 | `Conflict` | `409` | `This application is no longer waiting for manual review.` |
-| `Invalid` | `400` | `Enter an underwriter name and a reason.` |
+| `Invalid` | `400` | `Enter an underwriter name and a reason.` ou `Choose Approve or Deny.` |
 | `Accepted` | `202`, ou `409` se a gravação for recusada | O id do pedido, ou o erro mostrado abaixo |
 
 Aqui, uma recusa não é uma exceção. Alguém ser mais rápido é um acontecimento comum num escritório, e quem chama precisa
@@ -174,9 +178,9 @@ página nunca mostra o formulário nesse estado, então você só vê isso quand
 decisão conta uma vez.
 
 **`decision` é outra coisa.** `"Maybe"` é recusado com `400` antes de o endpoint rodar. Um número é lido como a posição no
-enum, então `0` quer dizer `Approve` e `1` quer dizer `Deny`. Um número sem nome, como `7`, passa pela verificação do
-`400`. Num pedido que está esperando análise, a função então lança uma exceção e a resposta é `500`. Nada é gravado. Uma
-verificação dos valores definidos transformaria isso num `400` correto.
+enum, então `0` quer dizer `Approve` e `1` quer dizer `Deny`. Um número sem nome, como `7`, passa pela segunda
+verificação, porque existe uma decisão. A função o descobre com `Enum.IsDefined`, e a resposta é o mesmo `400`,
+`Choose Approve or Deny.`
 
 **Qualquer um pode decidir.** O nome do analista é o que foi digitado. O programa não verifica quem está pedindo, e o
 evento registra o nome digitado como responsável. Num banco de verdade, essa é a primeira coisa a mudar.

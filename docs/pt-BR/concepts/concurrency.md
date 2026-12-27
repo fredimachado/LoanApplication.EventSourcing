@@ -109,9 +109,10 @@ uma solicitação, no máximo um score, no máximo uma resposta das regras e no 
 iguais, porque o processo é uma linha só, sem passos ao lado.
 
 Suponha que você acrescente um evento que pode vir a qualquer hora, como `ApplicantAddedNote`. Uma nota guardada logo
-depois de `LoanRequested` levaria o stream à revisão 1, e a escrita do Credit Check, que espera 0, falharia. O pedido
-ficaria sem score. Num processo assim, um serviço deve ler o stream, conferir que ainda não há score e acrescentar com a
-revisão que acabou de ler. Se isso falhar, deve ler de novo e repetir.
+depois de `LoanRequested` levaria o stream à revisão 1, e o KurrentDB recusaria a escrita do Credit Check, que espera 0. O
+worker entende toda recusa como "já foi tratado". Ele confirmaria o evento, e o pedido ficaria sem score, sem nenhum erro
+no log e sem nada estacionado. Num processo assim, um serviço deve ler o stream, conferir que ainda não há score e
+acrescentar com a revisão que acabou de ler. Se isso falhar, deve ler de novo e repetir.
 [Acrescente um evento novo](/pt-BR/contributing/add-an-event) encontra essa questão.
 :::
 
@@ -158,8 +159,8 @@ Depois de um conflito, há duas respostas honestas. Se a operação ainda faz se
 Se não faz, avise a pessoa.
 
 A aplicação web sempre avisa a pessoa, porque uma decisão tomada com fatos antigos deve ser refeita por alguém. Os workers
-não fazem nenhuma das duas. Eles [estacionam o evento](/pt-BR/concepts/delivery), porque ali um conflito significa que o
-trabalho já foi feito.
+não fazem nenhuma das duas. Eles [confirmam o evento](/pt-BR/concepts/delivery) e seguem em frente, porque ali um conflito
+significa que o trabalho já foi feito.
 :::
 
 <div class="deeper">

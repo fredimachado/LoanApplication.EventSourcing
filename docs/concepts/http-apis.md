@@ -73,7 +73,7 @@ flowchart TB
   D -- "no" --> R3["404"]
   D -- "yes" --> E{"Still needs review?"}
   E -- "no" --> R4["409"]
-  E -- "yes" --> F{"Name and reason given?"}
+  E -- "yes" --> F{"Name, reason and<br/>decision valid?"}
   F -- "no" --> R2
   F -- "yes" --> G{"KurrentDB accepts<br/>the append?"}
   G -- "no, stream has moved on" --> R4
@@ -105,7 +105,11 @@ Some answers are given before the sample's own code runs:
 - Broken JSON, or a decision such as `"Maybe"`, can't be turned into a `DecisionRequest`. ASP.NET Core answers 400.
 - If KurrentDB can't be reached during an append, nobody catches the exception, and the answer is a 500.
 
-These answers don't have the `error` text that the sample's own ones have. The page is ready for that: it falls back to
+A number is a special case. The JSON setting for enums accepts `"decision": 7`, although no outcome has that number. So
+it gets past ASP.NET Core and reaches `ManualDecision.Decide`, which checks it after the name and the reason. The answer
+is the sample's own 400, "Choose Approve or Deny."
+
+The framework's answers don't have the `error` text that the sample's own ones have. The page is ready for that: it falls back to
 "This application was not found." for a 404 and "The server answered ..." with the number for the rest.
 :::
 

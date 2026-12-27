@@ -116,17 +116,18 @@ program.
 | Program | Log line | What it means |
 |---|---|---|
 | `automated-applicants` | `All loan requests have been appended to the stream.` | The four applications are stored, and the program stops |
-| `credit-check` | `Credit checked for '...' with score '6'.` | A score was picked, and is about to be stored |
+| `credit-check` | `Credit checked for '...' with score '6'.` | A score was picked and stored |
 | `underwriting-webapp` | `Read model caught up with 4 applications.` | The web app has read every stored event |
-| `credit-check`, `decision-engine` | `Failed to list subscriptions for ...` | Expected on the very first start |
-| `credit-check`, `decision-engine` | `Subscription Dropped for ...` | The worker lost KurrentDB, and needs a restart |
+| `credit-check`, `decision-engine` | `Created group '...' on '...'.` | The worker's first start on a new database |
+| `credit-check`, `decision-engine` | `Event 0 in '...' was already handled.` | An event came a second time. Nothing to do |
+| `credit-check`, `decision-engine` | `Subscription to '...' in group '...' dropped; resubscribing.` | The worker lost KurrentDB, and tries again every two seconds |
+| `credit-check`, `decision-engine` | `Failed to handle event 0 in '...'; parking it.` | The event was set aside, and its application stands still |
 
-The fourth one looks alarming and is harmless. Each worker first asks KurrentDB which groups exist for its stream. On the
-first start the answer is "none", which the client reports as an error. The worker logs it as a warning and creates its
-group.
+The line about the dropped subscription is an error and looks alarming, but it heals by itself as soon as KurrentDB is
+back. You can cause it in [Break it yourself](/run/break-it#_5-stop-kurrentdb).
 
-The last one is serious. [KurrentDB is down](/run/break-it#_5-stop-kurrentdb) shows what it looks like and how to
-recover.
+The last one is the one to look for. The application stays where it is until somebody sends the event again.
+[Parked events](/operations/parked-events) shows how.
 
 ### Follow an application in the traces
 
@@ -169,8 +170,9 @@ Credit Check, Decision Engine and the web app answer simple health requests, whi
 | `/health` | The program runs and can reach KurrentDB |
 | `/alive` | The program runs. Only in the `Development` environment, which the launch profiles set. |
 
-For example, `http://localhost:5286/health` asks Credit Check. A healthy answer says less than you may hope. It does not
-tell you whether the worker is still receiving events, as [Break it yourself](/run/break-it) shows.
+For example, `http://localhost:5286/health` asks Credit Check. A healthy answer says less than you may hope. It tells you
+that KurrentDB can be reached, and not whether events are being handled. A worker that parks every event gives the same
+answer.
 
 <div class="deeper">
 

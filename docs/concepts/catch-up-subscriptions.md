@@ -120,14 +120,20 @@ only what it missed.
 `caughtUp` stays `true` across a reconnect, on purpose. The events that arrived during the break are real news for the
 browsers that are open, so they are sent out.
 
+The workers live through a dropped connection in the same way, with
+[a loop of their own](/concepts/persistent-subscriptions). The difference is the bookmark: theirs is in KurrentDB, so
+they simply ask for the next event.
+
 ::: details Why no event is applied twice
 The loop moves `start` before it applies the event, not after. If something fails while the event is being handled, the
 next subscription begins after that event, not at it.
 
 That order suits this program. The view an application is shown in would otherwise get the same line in its history
-twice, because the [projection](/concepts/read-models) doesn't check whether it has seen an event before. Applying an
-event is a small change in memory that can hardly fail. The step that can fail is the message to the browsers, and
-if that is lost, the next refresh of the page repairs it.
+twice, because the [projection](/concepts/read-models) doesn't check whether it has seen an event before.
+
+Two things can fail after the move. An event that can't be read or applied is logged as an error and skipped, and the
+loop goes on with the next one. A message to the browsers that fails ends the subscription, and the loop subscribes
+again after that event. If the message was lost, the next refresh of the page repairs it.
 
 A reader that writes to a database would choose the other way, or better, save the bookmark and the result in one
 transaction.
@@ -161,8 +167,8 @@ KurrentDB skips the rest once more. For a break of a few seconds that is nothing
 | Each event goes to | One worker of the group | Every reader |
 | Answer per event | Ack or nack | None |
 | Order | Usually, not promised | Always |
-| When an event fails | Retried or [parked](/concepts/delivery) | The reader decides, here it skips |
-| Start again from the beginning | Create the group again, from `StreamPosition.Start` | Start with `FromAll.Start` |
+| When an event fails | Retried or [parked](/concepts/delivery) | The reader decides, here it logs an error and skips |
+| Start again from the beginning | Delete the group and create it again, from `StreamPosition.Start` | Start with `FromAll.Start` |
 
 A rule of thumb: use a persistent subscription for **work to be done**, where each event must be handled once and
 several workers may share the load. Use a catch-up subscription for **knowledge to be kept**, where each reader builds

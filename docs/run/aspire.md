@@ -76,18 +76,12 @@ flowchart TB
 4. `automated-applicants` submits its four applications, one per second, and stops. Its row then says that it has
    finished, which is what it should say.
 
-The programs do not need an order. An application submitted before Credit Check is up waits in KurrentDB. There is one
-exception, on the very first start.
+The programs do not need an order. An application submitted before Credit Check is up waits in KurrentDB.
 
-::: warning The very first start can leave an application behind
-Credit Check and Decision Engine each create their own to-do list in KurrentDB, a
-[persistent subscription](/concepts/persistent-subscriptions), the first time they start. A new one begins at the end
-of its stream, so it only covers events stored after that moment. Automated Applicants starts at the same moment. If it
-stores Alice Spencer's request before Credit Check has created its list, nobody ever scores that request, and it stays
-at **Submitted**.
-
-This can only happen while KurrentDB is empty. On later starts the lists already exist and miss nothing.
-:::
+That is true even on the very first start. Credit Check and Decision Engine each create their own to-do list in
+KurrentDB then, a [persistent subscription](/concepts/persistent-subscriptions). Automated Applicants starts at the same
+moment and may store Alice Spencer's request before Credit Check has created its list. The request is not lost, because
+a new list begins at the first event of its stream and not at the moment it was created.
 
 ## The dashboard
 

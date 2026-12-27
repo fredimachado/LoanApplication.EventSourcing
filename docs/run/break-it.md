@@ -3,7 +3,7 @@
 ::: tip In short
 You learn most about a system by breaking it. This page has five exercises: stop Credit Check, start it again, restart
 the web app, let two underwriters decide at the same moment, and stop KurrentDB. Each one says what to do, what to
-expect and why it happens. Four of them heal by themselves. The last one does not, and that is worth seeing too.
+expect and why it happens. Whatever you stop, the applications go on where they stood as soon as it is back.
 :::
 
 ## Before you start
@@ -45,8 +45,8 @@ The page draws where an event goes next. It does not know whether the worker is 
 **Do.** Start `credit-check` and keep looking at the three rows.
 
 **Expect.** One after another, about two seconds apart, they turn to **Credit checked** and then to **Approved**,
-**Denied** or **Needs review**. In the dashboard's **Structured logs**, `credit-check` says that its subscription
-"already exists", and then writes one "Credit checked for" line per application.
+**Denied** or **Needs review**. In the dashboard's **Structured logs**, `credit-check` writes "Subscribed to" with the
+name of its stream and its group, and then one "Credit checked for" line per application.
 
 **Why.** The group remembers which events are done, even with no worker connected. A worker that comes back simply gets
 the next one. The two seconds are the pause that the worker takes after each event.
@@ -143,7 +143,7 @@ full.
 
 ## 5. Stop KurrentDB
 
-This is the one that does not heal by itself.
+This time you take away the one part that all the others need.
 
 ::: warning Stop it with Docker, not with the dashboard
 When Aspire starts a KurrentDB container that was stopped, it replaces it with a new, empty one, as
@@ -151,59 +151,58 @@ When Aspire starts a KurrentDB container that was stopped, it replaces it with a
 starts the same container again, with its data.
 :::
 
-**Do.** Wait until **In progress** shows 0. Find the container's name, then stop it:
+**Do.** Find the container's name:
 
 ```sh
 docker ps --filter publish=32113 --format "{{.Names}}"
+```
+
+Click **Simulate application** four times. Stop the container right away, while some rows still say **Submitted**:
+
+```sh
 docker stop <name>
 ```
 
-Now click **Simulate application**.
+Then click **Simulate application** once more.
 
 **Expect.**
 
 - The Applications page still shows every application, and the label still says **Live**. The list is in the web app's
   memory, and the label is only about the connection between your browser and the web app.
+- The rows that were not finished stay where they are.
 - **Simulate application** fails after a moment with "The server answered 500."
-- In **Structured logs**, both workers write one "Subscription Dropped for" line. The web app writes "dropped;
-  resubscribing" again and again.
+- In **Structured logs**, both workers and the web app write an error that ends with "dropped; resubscribing.", again and
+  again.
 
-**Do.** Start the container again, give it a few seconds, and click **Simulate application** once more:
+**Do.** Start the container again, and touch nothing else:
 
 ```sh
 docker start <name>
 ```
 
-**Expect.** The new row appears, so the web app has recovered. But the row stays at **Submitted**. Credit Check is
-running, and `http://localhost:5286/health` even says it is healthy. It just does nothing. Now restart both workers:
+**Expect.** After a few seconds the errors stop, and each worker writes "Subscribed to". The open applications go on: they
+get their score and their result, one after another. Click **Simulate application** again, and the new one goes through
+as well. You didn't restart a single program.
 
-```sh
-aspire resource credit-check restart
-aspire resource decision-engine restart
-```
+**Why.** The workers and the web app read their subscriptions in a loop. When the connection breaks, they log the error,
+wait two seconds and subscribe again, as often as it takes. The events that were waiting are safe in KurrentDB, and so
+is the position of each group. An event that a worker had started and not finished is delivered again.
 
-The application gets its score and its result.
+[What happens when a part fails](/operations/failures) shows the code of this loop.
 
-**Why.** The web app reads its subscription in a loop. When the connection breaks, it waits two seconds and subscribes
-again. The workers have no such loop. The KurrentDB client tells them that the subscription ended, they write that to
-the log, and that is all their code does. A new subscription is only made when the program starts.
-
-In a sample, where you sit next to it, a restart is acceptable. In a real system it is a serious gap, because every
-health check is green while no application moves. [What happens when a part fails](/operations/failures) shows a worker
-that subscribes again.
-
-::: details Errors you may see after the restart
-You may find a few "Failed to check credit for" or "Failed to decide for" errors in the workers' logs, with a message
-about a wrong expected version. They are harmless.
+::: details Lines you may see after the restart
+You may find some "was already handled" lines in the workers' logs. They are normal.
 
 KurrentDB does not write down a group's position after every event. With the settings the sample uses, it does so after
 at least ten. After a restart it goes back to the last position it wrote down and hands out the events after that again.
-The work for them is already done, so the condition on the append no longer holds, KurrentDB refuses the second score,
-and the worker parks the event. [Duplicates, retries and parking](/concepts/delivery) tells the whole story.
+If it has not written down any position yet, it starts again at the first event.
 
-There is also an opposite case, which is why you waited for **In progress** to reach 0. A young group that has not
-written down any position starts again at the end of its stream. An application that was waiting for it at that moment is
-skipped, and stays where it is.
+The work for these events is already done, so the condition on the append no longer holds. KurrentDB refuses the second
+score, and the worker takes that as "already handled", acknowledges the event and goes on.
+[Duplicates, retries and parking](/concepts/delivery) tells the whole story.
+
+Should one application stay behind, its event was probably parked just before KurrentDB went down. The logs then have a
+"Failed to handle event" line, and [Parked events](/operations/parked-events) shows how to send it again.
 :::
 
 ::: details Deeper: stop a worker between storing and saying "done"
@@ -211,15 +210,17 @@ A worker stores its event and then tells KurrentDB that it is done, the **ack**.
 gap is far too short to hit by hand, but a debugger can hold it open.
 
 1. Start the AppHost with the debugger of your IDE instead of `aspire start`.
-2. Put a breakpoint on `await subscription.Ack(resolvedEvent);` in
-   [`CreditCheckService.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs).
-3. Simulate an application. When the breakpoint is hit, the score is stored but not acknowledged. End the Credit Check
-   process from your operating system, for example in Task Manager or with `kill`.
+2. Put a breakpoint on the first `await subscription.Ack(resolvedEvent);` in
+   [`PersistentSubscriptionExtensions.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs),
+   the one right after `await handle(...)`.
+3. Simulate an application. When the breakpoint is hit in Credit Check, the score is stored but not acknowledged. End the
+   Credit Check process from your operating system, for example in Task Manager or with `kill`. The Decision Engine runs
+   the same code, so it can stop at the breakpoint too. Let that one continue.
 4. Let the debugger continue, remove the breakpoint, and start `credit-check` again on the dashboard.
 
 KurrentDB never heard "done", so it hands out the same request again. Credit Check picks a second score and tries to
-store it after event 0. Event 1 exists already, so KurrentDB refuses. The application keeps its first score, and the
-repeated request ends up as a [parked event](/operations/parked-events).
+store it after event 0. Event 1 exists already, so KurrentDB refuses. The application keeps its first score, and Credit
+Check writes "Event 0 in 'loanRequest-…' was already handled." to its log.
 :::
 
 <div class="deeper">

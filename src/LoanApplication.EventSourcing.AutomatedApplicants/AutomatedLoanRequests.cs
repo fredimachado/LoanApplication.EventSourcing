@@ -62,7 +62,7 @@ public class AutomatedLoanRequests(KurrentDBClient kurrentDBClient, IServiceScop
                 loanRequest.LoanAmount,
                 DateTimeOffset.UtcNow);
 
-            _logger.LogInformation("Appending event {EventId} to stream. {@LoanRequested}", eventToAppend.Id, eventToAppend);
+            _logger.LogInformation("Appending event {EventId} to stream.", eventToAppend.Id);
 
             await _kurrentDBClient.AppendToStreamAsync(
                 $"loanRequest-{eventToAppend.Id:N}",

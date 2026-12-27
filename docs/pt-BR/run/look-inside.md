@@ -116,16 +116,18 @@ o mesmo programa.
 | Programa | Linha de log | O que significa |
 |---|---|---|
 | `automated-applicants` | `All loan requests have been appended to the stream.` | Os quatro pedidos estão guardados, e o programa para |
-| `credit-check` | `Credit checked for '...' with score '6'.` | Um score foi sorteado e está prestes a ser guardado |
+| `credit-check` | `Credit checked for '...' with score '6'.` | Um score foi sorteado e guardado |
 | `underwriting-webapp` | `Read model caught up with 4 applications.` | A aplicação web leu todos os eventos guardados |
-| `credit-check`, `decision-engine` | `Failed to list subscriptions for ...` | Esperado na primeiríssima vez |
-| `credit-check`, `decision-engine` | `Subscription Dropped for ...` | O worker perdeu o KurrentDB e precisa ser reiniciado |
+| `credit-check`, `decision-engine` | `Created group '...' on '...'.` | O primeiro início do worker num banco de dados novo |
+| `credit-check`, `decision-engine` | `Event 0 in '...' was already handled.` | Um evento veio pela segunda vez. Nada a fazer |
+| `credit-check`, `decision-engine` | `Subscription to '...' in group '...' dropped; resubscribing.` | O worker perdeu o KurrentDB e tenta de novo a cada dois segundos |
+| `credit-check`, `decision-engine` | `Failed to handle event 0 in '...'; parking it.` | O evento foi posto de lado, e o pedido dele está parado |
 
-A quarta parece alarmante e é inofensiva. Cada worker primeiro pergunta ao KurrentDB quais grupos existem para o seu
-stream. Na primeira vez a resposta é "nenhum", o que o cliente informa como erro. O worker registra isso como aviso e
-cria o seu grupo.
+A linha sobre a assinatura que caiu é um erro e parece alarmante, mas se resolve sozinha assim que o KurrentDB volta. Você
+pode causá-la em [Quebre você mesmo](/pt-BR/run/break-it#_5-stop-kurrentdb).
 
-A última é séria. [Pare o KurrentDB](/pt-BR/run/break-it#_5-stop-kurrentdb) mostra como ela aparece e como se recuperar.
+A última é a que vale procurar. O pedido fica onde está até alguém enviar o evento de novo.
+[Eventos estacionados](/pt-BR/operations/parked-events) mostra como.
 
 ### Acompanhe um pedido nos traces {#follow-an-application-in-the-traces}
 
@@ -170,7 +172,8 @@ navegador:
 | `/alive` | O programa está rodando. Só no ambiente `Development`, que os perfis de execução definem. |
 
 Por exemplo, `http://localhost:5286/health` pergunta ao Credit Check. Uma resposta saudável diz menos do que você
-gostaria. Ela não conta se o worker ainda está recebendo eventos, como [Quebre você mesmo](/pt-BR/run/break-it) mostra.
+gostaria. Ela conta que o KurrentDB pode ser alcançado, e não se os eventos estão sendo tratados. Um worker que estaciona
+todos os eventos dá a mesma resposta.
 
 <div class="deeper">
 

@@ -138,6 +138,6 @@ todos os eventos guardados, desde o primeiro, e acaba com a mesma lista de antes
 <div class="deeper">
 
 **Para ir mais fundo:** [Quebre você mesmo](/pt-BR/run/break-it) deixa você provocar os três casos.
-[O que acontece quando uma parte falha](/pt-BR/operations/failures) trata dos casos que não se resolvem sozinhos.
+[O que acontece quando uma parte falha](/pt-BR/operations/failures) passa por cada parte e diz o que se resolve sozinho.
 
 </div>

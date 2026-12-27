@@ -81,8 +81,8 @@ regras:
 
 Quando um evento é lido de volta, um campo que falta no JSON vira `null`, `0` ou o outro valor vazio do tipo, sem erro.
 Campos a mais são ignorados. Os nomes precisam ser exatamente iguais, inclusive em maiúsculas e minúsculas. Se o JSON está
-quebrado ou a classe não é encontrada, `Deserialize` escreve o erro no console e devolve `null`. Os workers então estacionam
-o evento, e a aplicação web o pula.
+quebrado ou a classe não é encontrada, `Deserialize` lança uma exceção. Os workers então estacionam o evento, e a aplicação
+web o pula. Os dois registram um erro no log.
 
 ## LoanRequested {#loanrequested}
 
@@ -253,16 +253,17 @@ Toda gravação diz em que estado espera encontrar o stream:
 |---|---|---|
 | Stream | `$et-LoanRequested` | `$et-CreditChecked` |
 | Grupo | `credit-check` | `decision-engine` |
-| Criado por | O programa, quando inicia, se o stream não tem nenhum grupo | Da mesma forma |
+| Criado por | O programa, cada vez que se conecta, se o grupo não existe | Da mesma forma |
 | Stream de estacionados | `$persistentsubscription-$et-LoanRequested::credit-check-parked` | `$persistentsubscription-$et-CreditChecked::decision-engine-parked` |
 
-Os dois grupos são criados com `new PersistentSubscriptionSettings(resolveLinkTos: true)`. As outras configurações ficam com
-os padrões do cliente do KurrentDB 1.6.1:
+Os dois grupos são criados com
+`new PersistentSubscriptionSettings(resolveLinkTos: true, startFrom: StreamPosition.Start)`. As outras configurações ficam
+com os padrões do cliente do KurrentDB 1.6.1:
 
 | Configuração | Valor | Significado |
 |---|---|---|
 | `ResolveLinkTos` | `true`, definido pelo código | Entrega o evento por trás de um link, e não o link |
-| `StartFrom` | O fim do stream | Um grupo novo só recebe eventos que chegam depois da criação dele |
+| `StartFrom` | O começo do stream, definido pelo código | Um grupo novo também recebe os eventos guardados antes da criação dele |
 | `MessageTimeout` | 30 segundos | Um evento sem ack até lá é entregue de novo |
 | `MaxRetryCount` | 10 | Depois desse número de novas tentativas, o próprio KurrentDB estaciona o evento |
 | `ConsumerStrategyName` | `RoundRobin` | Vários assinantes se revezam |

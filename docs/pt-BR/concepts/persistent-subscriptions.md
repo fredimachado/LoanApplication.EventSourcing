@@ -4,7 +4,7 @@
 O Credit Check e o Decision Engine recebem os seus eventos por assinaturas persistentes. O KurrentDB lembra até onde cada
 um chegou, espera um sim ou um não para cada evento e separa um evento quando um worker o recusa. Esta página explica
 como isso funciona, como os workers preparam tudo e o que significam de verdade as configurações que eles não tocam.
-Duas delas são as mais importantes: um grupo novo pula os eventos antigos, e uma assinatura que cai continua caída.
+Mostra também onde um grupo novo começa e o que um worker faz quando a sua assinatura cai.
 :::
 
 ## Uma bandeja para cada setor {#a-tray-for-each-department}
@@ -46,72 +46,64 @@ de novo, e ele recebe tudo o que perdeu.
 
 ## Como um worker prepara a assinatura {#how-a-worker-sets-it-up}
 
-Os dois workers fazem os mesmos três passos ao iniciar: procurar o grupo, criá-lo se não houver nenhum e conectar.
+Os dois workers usam o mesmo método para isso, o `ConsumeAsync`, do projeto compartilhado. Ele cria o grupo, conecta-se a
+ele e depois lê mensagens num laço:
 
 ```csharp
-if (subscriptions is null || !subscriptions.Any())
+await client.CreateGroupIfMissingAsync(streamName, groupName, logger, stoppingToken);
+
+await using var subscription = client.SubscribeToStream(
+    streamName, groupName, cancellationToken: stoppingToken);
+
+await foreach (var message in subscription.Messages.WithCancellation(stoppingToken))
 {
-    // ...
-    await _subscriptionsClient.CreateToStreamAsync(
-        StreamName,
-        GroupName,
-        new PersistentSubscriptionSettings(resolveLinkTos: true),
-        cancellationToken: stoppingToken);
+    switch (message)
+    {
+        // ...
+    }
 }
-// ...
-var subscription = await _subscriptionsClient.SubscribeToStreamAsync(
-    StreamName,
-    GroupName,
-    EventAppeared,
-    SubscriptionDropped,
-    cancellationToken: stoppingToken);
 ```
 
-[Código](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs)
+[Código](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs)
 
-Daí em diante, a biblioteca cliente chama `EventAppeared` para cada evento, um de cada vez, e `SubscriptionDropped` uma
-vez, se a conexão terminar.
+O `switch` trata dois tipos de mensagem. Uma `SubscriptionConfirmation` vem primeiro e diz que o worker está conectado.
+Depois vem um `Event` para cada evento, um de cada vez. O `await foreach` espera sempre que não há nada para ler.
 
 ::: details O que a preparação faz nos casos estranhos
-- **O primeiro início de todos registra um aviso.** O KurrentDB responde "não encontrado" quando um stream não tem nenhum
-  grupo. O cliente transforma isso numa exceção, então o worker registra "Failed to list subscriptions for
-  '$et-LoanRequested' in group 'credit-check'." com um stack trace e depois cria o grupo. Isso é normal.
-- **A verificação vale para qualquer grupo do stream.** `subscriptions.Any()` não olha o nome do grupo. Se alguém criar
-  antes outro grupo em `$et-LoanRequested`, o Credit Check encontra esse, pula a criação e falha ao se conectar a um
-  grupo que não existe.
-- **Um grupo que existe não pode ser criado duas vezes.** Se a listagem falhar por outro motivo, como um tempo esgotado,
-  o worker tenta criar um grupo que já está lá, e o KurrentDB recusa. Essa exceção sai de `ExecuteAsync`, e o .NET então
-  [encerra o programa](https://learn.microsoft.com/dotnet/api/microsoft.extensions.hosting.hostoptions.backgroundserviceexceptionbehavior)
-  por padrão.
+- **O grupo já existe.** É o caso normal em todo início, menos no primeiro. O KurrentDB responde "já existe", e o worker
+  ignora essa resposta e se conecta.
+- **Duas cópias iniciam no mesmo instante.** As duas tentam criar o grupo. Uma consegue, a outra recebe "já existe", e as
+  duas se conectam.
+- **Existe outro grupo no mesmo stream.** Não faz diferença. O worker cria o grupo com o seu próprio nome.
+- **O KurrentDB não pode ser alcançado.** O worker registra um erro no log, espera dois segundos e recomeça da primeira
+  linha.
 :::
 
 ## Onde um grupo novo começa {#where-a-new-group-starts}
 
-O código define uma opção, `resolveLinkTos`. Ele não diz onde o grupo deve começar a ler, e o padrão é **o fim do
-stream**. Um grupo novo recebe só os eventos acrescentados depois que o grupo foi criado.
+Quando um grupo é criado, alguém precisa dizer onde ele começa a ler. O padrão é **o fim do stream**: um grupo novo recebe
+só os eventos acrescentados depois que ele foi criado. Os eventos guardados antes disso nunca são entregues a ninguém, por
+mais que o worker reinicie.
 
-Depois do primeiro início isso não importa, porque o grupo existe e lembra o seu lugar. Importa uma vez: para os eventos
-guardados antes de o grupo existir. Ninguém entrega esses eventos ao worker, por mais que ele reinicie. Um pedido assim
-fica em Submitted para sempre.
-
-::: warning Atenção: isso pode acontecer na primeira execução
-Com o Aspire, todos os serviços iniciam ao mesmo tempo, assim que o KurrentDB está pronto. O Automated Applicants guarda
-o primeiro pedido na hora. Se ele chegar lá antes de o Credit Check criar o seu grupo, esse pedido nunca recebe um score.
-O mesmo pode acontecer uma etapa depois, entre o Credit Check e o Decision Engine. As execuções seguintes são seguras,
-porque os grupos já existem, até você [apagar os dados](/pt-BR/operations/reset). O [deploy](/pt-BR/run/kedgr) evita
-isso iniciando o Automated Applicants por último.
-:::
-
-Mais um argumento faria o grupo começar no primeiro evento. Isto é um esboço, não o código do repositório:
+Para este exemplo, isso seria errado. Com o Aspire, todos os serviços iniciam assim que o KurrentDB está pronto, e o
+Automated Applicants guarda o primeiro pedido na hora. Se ele chegasse lá antes de o Credit Check criar o seu grupo,
+ninguém nunca daria um score a esse pedido. Por isso o código pede o começo:
 
 ```csharp
-// Not in the repository.
 new PersistentSubscriptionSettings(resolveLinkTos: true, startFrom: StreamPosition.Start)
 ```
 
-Com isso, um grupo apagado e criado de novo também recebe todo o histórico de novo. Isso não faz mal aos pedidos, pelo
-motivo explicado em [Duplicatas, novas tentativas e estacionamento](/pt-BR/concepts/delivery), mas todo evento antigo
-acabaria estacionado.
+Agora não importa quem chega primeiro. Um grupo novo começa no primeiro evento do seu stream e vai avançando. Daí em
+diante o grupo lembra o seu lugar, e um worker reiniciado continua dali.
+
+O outro lado dessa escolha: um grupo apagado e criado de novo recebe todo o histórico de novo. Isso não faz mal aos
+pedidos. O KurrentDB recusa toda segunda resposta, e o worker escreve "already handled" (já foi tratado) e segue em
+frente, como explica [Duplicatas, novas tentativas e estacionamento](/pt-BR/concepts/delivery).
+
+::: details O padrão não é um erro
+Começar no fim é o certo para um consumidor que só se importa com novidades. Pense num worker novo que envia um e-mail
+para cada pedido aprovado. Se começasse do início, ele escreveria para todos os clientes dos últimos anos.
+:::
 
 ## Ack, nack e silêncio {#ack-nack-and-silence}
 
@@ -151,11 +143,11 @@ cada. O exemplo roda uma cópia de cada worker. [Mais carga](/pt-BR/beyond/scali
 
 ## As configurações deixadas no padrão {#the-settings-left-at-their-defaults}
 
-Estes são os padrões do cliente .NET na versão que o exemplo usa, a 1.6.1:
+O código define `resolveLinkTos` e `startFrom` e não toca no resto. Estes são os padrões do cliente .NET na versão que o
+exemplo usa, a 1.6.1:
 
 | Configuração | Padrão | Significado |
 |---|---|---|
-| `startFrom` | O fim | Onde um grupo novo começa |
 | `messageTimeout` | 30 segundos | Quanto tempo o KurrentDB espera por uma resposta |
 | `maxRetryCount` | 10 | Quantas vezes ele envia um evento de novo antes de estacioná-lo |
 | `consumerStrategyName` | `RoundRobin` | Divide os eventos por igual entre os workers conectados |
@@ -174,8 +166,8 @@ começa quando o KurrentDB o envia, não quando o worker chega até ele, e até 
 O KurrentDB envia o próximo evento assim que um é confirmado, ou seja, antes da pausa. Num buffer cheio, esse evento
 espera dez pausas, então a resposta dele chega cerca de 20 segundos depois do envio. Isso cabe nos 30. Com uma pausa de 4
 segundos seriam cerca de 40. Os eventos então estourariam o prazo enquanto esperam a vez, e o KurrentDB os enviaria de
-novo. Cada repetição termina numa escrita recusada e num erro no log, e gasta mais uma pausa. Ao deixar um worker mais
-lento, diminua `bufferSize` ou aumente `messageTimeout` junto.
+novo. Cada repetição termina numa escrita recusada e numa linha "already handled" no log. Ao deixar um worker mais lento,
+diminua `bufferSize` ou aumente `messageTimeout` junto.
 :::
 
 ::: details O marcador do próprio grupo é salvo tarde, e isso aparece quando o KurrentDB reinicia
@@ -184,39 +176,53 @@ quando: quando pelo menos mais 10 eventos terminaram, e nunca a menos de 2 segun
 do KurrentDB [diz isso](https://docs.kurrent.io/server/v26.1/features/persistent-subscriptions.html) e avisa que eventos
 podem ser recebidos de novo. Então, quando o próprio KurrentDB reinicia, acontece uma de duas coisas:
 
-- **Há uma posição salva.** O grupo volta a ela e entrega de novo os eventos terminados desde então. Os workers não
-  conseguem acrescentá-los duas vezes, então os estacionam.
+- **Há uma posição salva.** O grupo volta a ela e entrega de novo os eventos terminados desde então.
 - **Ainda não há nenhuma,** porque o grupo nunca terminou 10 eventos numa mesma execução do KurrentDB. O grupo então
-  começa como quando era novo, no fim do stream. Os eventos que ainda esperavam não são entregues.
+  começa como quando era novo, no primeiro evento do stream, e entrega todos de novo.
 
-O segundo caso é fácil de alcançar num exemplo que acrescenta quatro pedidos por vez: pare o Credit Check, acrescente um
-pedido, depois pare e inicie o contêiner do KurrentDB com o Docker. (O painel do Aspire
-[o trocaria por um vazio](/pt-BR/run/aspire).) Isso vem de como o servidor
+Nos dois casos nada se perde, e os workers não conseguem acrescentar nada duas vezes. Para cada evento repetido, eles
+registram "already handled" no log e o confirmam.
+
+O segundo caso é fácil de alcançar num exemplo que acrescenta quatro pedidos por vez: pare e inicie o contêiner do
+KurrentDB com o Docker e leia o log do Credit Check. (O painel do Aspire
+[trocaria o contêiner por um vazio](/pt-BR/run/aspire).) Isso vem de como o servidor
 [carrega um grupo](https://github.com/kurrent-io/KurrentDB/blob/v26.1.1/src/KurrentDB.Core/Services/PersistentSubscription/PersistentSubscription.cs).
-Começar o grupo em `StreamPosition.Start` fecha essa brecha também.
 :::
 
 ## Quando a assinatura cai {#when-the-subscription-drops}
 
-A conexão entre um worker e o seu grupo pode terminar: o KurrentDB reinicia, a rede falha ou o código do próprio worker
-lança uma exceção. A biblioteca cliente então chama `SubscriptionDropped`, e isto é tudo o que ele faz:
+A conexão entre um worker e o seu grupo pode terminar: o KurrentDB reinicia ou a rede falha. O `await foreach` então
+lança uma exceção. Tudo no `ConsumeAsync` fica dentro de um laço, então o worker registra o erro no log, espera e
+recomeça:
 
 ```csharp
-private void SubscriptionDropped(PersistentSubscription subscription, SubscriptionDroppedReason reason, Exception? exception)
+while (!stoppingToken.IsCancellationRequested)
 {
-    _logger.LogError(exception, "Subscription Dropped for '{EventStoreStream}' with reason '{SubscriptionDroppedReason}'.", subscription.SubscriptionId, reason);
+    try
+    {
+        // ...
+    }
+    // ...
+    catch (Exception exception)
+    {
+        logger.LogError(exception,
+            "Subscription to '{StreamName}' in group '{GroupName}' dropped; resubscribing.",
+            streamName, groupName);
+    }
+
+    await Task.Delay(RetryDelay, stoppingToken);
 }
 ```
 
-Ele escreve uma linha no log. Nada se conecta de novo. O programa do worker continua rodando, mas não recebe mais eventos
-até alguém reiniciá-lo.
+`RetryDelay` vale dois segundos. Enquanto o KurrentDB está fora, o worker escreve esse erro várias vezes seguidas. Quando
+o KurrentDB responde, o worker registra "Subscribed to '$et-LoanRequested' in group 'credit-check'…" e recebe o que
+esperava no grupo. Ninguém precisa reiniciá-lo.
 
-A verificação de saúde dele não percebe. `/health` pergunta se o KurrentDB pode ser alcançado, não se o worker está
-assinando. Então, quando o KurrentDB volta, o worker informa que está saudável enquanto não faz nada. Os eventos ficam a
-salvo nesse meio-tempo. Eles esperam no grupo, e o worker reiniciado os recebe, fora o caso de reinício da caixa acima.
+A verificação de saúde diz menos do que parece. `/health` pergunta se o KurrentDB pode ser alcançado, não se o worker está
+assinando. As duas respostas podem diferir por um instante, até a próxima tentativa.
 
-A aplicação web resolve o mesmo problema com um laço que assina de novo, como mostra
-[Assinaturas catch-up](/pt-BR/concepts/catch-up-subscriptions). Os workers poderiam usar o mesmo laço.
+A assinatura catch-up da aplicação web usa o mesmo tipo de laço, como mostra
+[Assinaturas catch-up](/pt-BR/concepts/catch-up-subscriptions).
 [O que acontece quando uma parte falha](/pt-BR/operations/failures) acompanha essa falha do começo ao fim.
 
 <div class="deeper">

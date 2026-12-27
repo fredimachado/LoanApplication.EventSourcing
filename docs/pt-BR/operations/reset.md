@@ -69,16 +69,16 @@ O KurrentDB começa vazio, os dois workers criam de novo os seus grupos de assin
 seus quatro pedidos. Uma página que estava aberta durante a limpeza ainda mostra os pedidos antigos, porque o navegador
 só acrescenta e atualiza linhas. Recarregue a página.
 
-Uma coisa a saber sobre um KurrentDB vazio: os workers criam os grupos enquanto o primeiro pedido já está a caminho. Se
-um pedido chega antes de o grupo dele existir, ele fica em **Submitted**.
-[O que acontece quando uma parte falha](/pt-BR/operations/failures) explica por quê. Clique em **Simulate application**
-para ver um pedido novo passar.
+O primeiro pedido pode chegar antes de os workers criarem os seus grupos. Ele não se perde, porque um grupo novo começa no
+primeiro evento do seu stream. [Assinaturas persistentes](/pt-BR/concepts/persistent-subscriptions) explica essa
+configuração.
 
 ::: warning Reinicie também a aplicação web
 O KurrentDB pode ganhar um contêiner novo enquanto os outros programas continuam rodando, por exemplo quando você o troca
 à mão ou para e inicia o `eventstore` no painel. A aplicação web então ainda tem a lista antiga na memória e pede eventos
-depois de uma posição do banco antigo. Os workers perderam as assinaturas. Reinicie os três. Parar e iniciar o AppHost
-por completo faz isso por você.
+depois de uma posição do banco antigo. Reinicie-a. Parar e iniciar o AppHost por completo faz isso por você.
+
+Os dois workers não precisam ser reiniciados. Eles perdem a conexão, assinam de novo e criam os seus grupos no banco novo.
 :::
 
 ## Você pode perder os dados sem pedir {#you-may-lose-the-data-without-asking}

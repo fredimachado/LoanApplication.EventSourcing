@@ -21,10 +21,10 @@ the folders, and the more folders there are, the longer each morning's copying t
 Each worker handles one event at a time and then waits two seconds:
 
 ```csharp
-await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
 ```
 
-[Source](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs)
+[Source](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs)
 
 The pause is there so that you can follow an application on the screen. It also sets the ceiling: at most 30
 applications per minute for one worker, however fast the computer is. For real work, delete it.
@@ -32,8 +32,8 @@ applications per minute for one worker, however fast the computer is. For real w
 ::: warning A longer pause would cause duplicates
 KurrentDB sends a worker up to 10 events ahead and expects an answer for each within 30 seconds. The last of them waits
 for the pauses before it, about 20 seconds in total today. With a pause of four seconds it would wait about 40, so
-KurrentDB would deliver it again. The version check refuses the repeated work, but each repeat writes an error to the log
-and costs one more pause.
+KurrentDB would deliver it again. The version check refuses the repeated work, so no harm is done, but the workers would
+spend more and more of their time on events that were already handled.
 :::
 
 ## Several copies of a worker
@@ -50,9 +50,8 @@ flowchart TB
   B --> K
 ```
 
-Nothing in the code has to change, except for one race at the very first start. Both copies ask whether the group
-exists, both hear no, and both try to create it. The second attempt fails and that program stops. Creating the group
-once, before the workers start, avoids it.
+Nothing in the code has to change. Even the very first start is safe. Both copies try to create the group, one of them
+gets the answer "already exists" and ignores it, and then both connect.
 
 ### What about the order?
 
@@ -126,9 +125,8 @@ things are worth knowing when you plan:
 ## What this project would add first
 
 1. Remove the two-second pause, or make it a setting that is zero outside the demo.
-2. Create the subscription groups in one place, before any worker starts.
-3. Page the list in the API, and load the history on demand.
-4. Move the read model to a database, but only when the start takes longer than anyone wants to wait.
+2. Page the list in the API, and load the history on demand.
+3. Move the read model to a database, but only when the start takes longer than anyone wants to wait.
 
 <div class="deeper">
 

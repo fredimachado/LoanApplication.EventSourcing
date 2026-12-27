@@ -67,16 +67,16 @@ KurrentDB starts empty, the two workers create their subscription groups again, 
 four applications. A page that was open during the reset still shows the old applications, because the browser only adds
 and updates rows. Reload it.
 
-One thing to know about an empty KurrentDB: the workers create their groups while the first application is already on
-its way. If an application arrives before its group exists, it stays on **Submitted**.
-[What happens when a part fails](/operations/failures) explains why. Click **Simulate application** to see a new one
-go through.
+The first application can arrive before the workers have created their groups. It is not lost, because a new group
+begins at the first event of its stream. [Persistent subscriptions](/concepts/persistent-subscriptions) explains the
+setting.
 
 ::: warning Restart the web app too
 KurrentDB can get a new container while the other programs keep running, for example when you replace it by hand or stop
 and start `eventstore` in the dashboard. The web app then still holds the old list in memory and asks for events after a
-position from the old database. The workers have lost their subscriptions. Restart all three. A full stop and start of
-the AppHost does that for you.
+position from the old database. Restart it. A full stop and start of the AppHost does that for you.
+
+The two workers need no restart. They lose the connection, subscribe again and create their groups in the new database.
 :::
 
 ## You may lose the data without asking

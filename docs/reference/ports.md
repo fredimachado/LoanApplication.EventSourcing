@@ -43,9 +43,9 @@ running and has port 32113 to itself, so you can go on reading the events at `ht
 All of them are in the [launch settings of the AppHost](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.AppHost/Properties/launchSettings.json). The profile `https` is the
 default. You open only the first line of the table yourself. Aspire prints a link that also signs you in.
 
-The `http` profile does not start as it is. Aspire refuses unencrypted addresses for its dashboard unless the environment
-variable `ASPIRE_ALLOW_UNSECURED_TRANSPORT` is `true`, and the profile does not set it. Set the variable yourself before
-you use that profile. The AppHost then starts the web app with its own `http` profile too, and the web app answers only at
+To use the `http` profile, add `--launch-profile http` to `dotnet run`. Aspire refuses unencrypted addresses for its
+dashboard unless the environment variable `ASPIRE_ALLOW_UNSECURED_TRANSPORT` is `true`, so this profile sets it. The
+AppHost then starts the web app with its own `http` profile too, and the web app answers only at
 `http://localhost:5285`, without a redirect.
 
 ## One program by itself

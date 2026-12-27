@@ -78,6 +78,7 @@ The package `CommunityToolkit.Aspire.KurrentDB` has a few settings of its own. T
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Where logs, metrics and traces are sent. Without it, they are not sent. | AppHost |
 | `OTEL_SERVICE_NAME` | The program's name in that data | AppHost |
 | `ASPNETCORE_URLS`, `ASPNETCORE_HTTP_PORTS` | Where the web server listens | Launch profiles, AppHost, Dockerfiles |
+| `ASPIRE_ALLOW_UNSECURED_TRANSPORT` | `true` lets Aspire use addresses without encryption for its dashboard | The AppHost's `http` profile |
 
 ### What the environment changes
 
@@ -145,7 +146,8 @@ All profiles set the environment to `Development`. `dotnet run` takes the first 
 otherwise. So a normal start uses `https` for the web app.
 
 The AppHost's profiles also set two addresses for the dashboard, `DOTNET_DASHBOARD_OTLP_ENDPOINT_URL` and
-`DOTNET_RESOURCE_SERVICE_ENDPOINT_URL`. [Ports and URLs](/reference/ports) lists them.
+`DOTNET_RESOURCE_SERVICE_ENDPOINT_URL`. [Ports and URLs](/reference/ports) lists them. In the `http` profile these
+addresses have no encryption, so that profile also sets `ASPIRE_ALLOW_UNSECURED_TRANSPORT` to `true`.
 
 ## Values fixed in the code
 
@@ -155,7 +157,8 @@ These are not settings. To change one, you change the code:
 |---|---|---|
 | 7 and 5 | The limits of the credit rule | [`DecisionEngineService.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.DecisionEngine/DecisionEngineService.cs) |
 | 1 to 9 | The range of the random score | [`CreditCheckService.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs) |
-| 2 seconds | The pause of a worker after each event | Both services |
+| 2 seconds | The pause of a worker after each event that it handled | [`PersistentSubscriptionExtensions.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs) |
+| 2 seconds | The wait before a worker subscribes again | The same file |
 | 1 second | The pause between the four applications | [`AutomatedLoanRequests.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.AutomatedApplicants/AutomatedLoanRequests.cs) |
 | 10 seconds | How long the API waits for the list | [`ApplicationEndpoints.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Underwriting.WebApp/Applications/ApplicationEndpoints.cs) |
 | 2 seconds | The wait before the web app subscribes again | [`UnderwritingService.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Underwriting.WebApp/UnderwritingService.cs) |

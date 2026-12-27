@@ -78,6 +78,7 @@ O pacote `CommunityToolkit.Aspire.KurrentDB` tem algumas configurações própri
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Para onde vão logs, métricas e traces. Sem ela, eles não são enviados. | AppHost |
 | `OTEL_SERVICE_NAME` | O nome do programa nesses dados | AppHost |
 | `ASPNETCORE_URLS`, `ASPNETCORE_HTTP_PORTS` | Onde o servidor web escuta | Launch profiles, AppHost, Dockerfiles |
+| `ASPIRE_ALLOW_UNSECURED_TRANSPORT` | `true` deixa o Aspire usar endereços sem criptografia para o painel | O perfil `http` do AppHost |
 
 ### O que o ambiente muda {#what-the-environment-changes}
 
@@ -145,7 +146,8 @@ Todos os perfis definem o ambiente como `Development`. `dotnet run` usa o primei
 outros casos. Assim, um início normal usa `https` na aplicação web.
 
 Os perfis do AppHost também definem dois endereços do painel, `DOTNET_DASHBOARD_OTLP_ENDPOINT_URL` e
-`DOTNET_RESOURCE_SERVICE_ENDPOINT_URL`. [Portas e URLs](/pt-BR/reference/ports) os lista.
+`DOTNET_RESOURCE_SERVICE_ENDPOINT_URL`. [Portas e URLs](/pt-BR/reference/ports) os lista. No perfil `http` esses endereços
+não têm criptografia, então esse perfil também define `ASPIRE_ALLOW_UNSECURED_TRANSPORT` como `true`.
 
 ## Valores fixos no código {#values-fixed-in-the-code}
 
@@ -155,7 +157,8 @@ Estes não são configurações. Para mudar um deles, você muda o código:
 |---|---|---|
 | 7 e 5 | Os limites da regra de crédito | [`DecisionEngineService.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.DecisionEngine/DecisionEngineService.cs) |
 | 1 a 9 | O intervalo do score aleatório | [`CreditCheckService.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs) |
-| 2 segundos | A pausa de um worker depois de cada evento | Os dois serviços |
+| 2 segundos | A pausa de um worker depois de cada evento que ele tratou | [`PersistentSubscriptionExtensions.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs) |
+| 2 segundos | A espera antes de um worker assinar de novo | O mesmo arquivo |
 | 1 segundo | A pausa entre os quatro pedidos | [`AutomatedLoanRequests.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.AutomatedApplicants/AutomatedLoanRequests.cs) |
 | 10 segundos | Quanto a API espera pela lista | [`ApplicationEndpoints.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Underwriting.WebApp/Applications/ApplicationEndpoints.cs) |
 | 2 segundos | A espera antes de a aplicação web assinar de novo | [`UnderwritingService.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Underwriting.WebApp/UnderwritingService.cs) |

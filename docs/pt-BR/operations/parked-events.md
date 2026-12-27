@@ -21,42 +21,55 @@ a posição de leitura que ele guarda para cada worker. O exemplo tem dois grupo
 | Decision Engine | `$et-CreditChecked` | `$persistentsubscription-$et-CreditChecked::decision-engine-parked` |
 
 A aplicação web não tem bandeja. A [assinatura catch-up](/pt-BR/concepts/catch-up-subscriptions) dela guarda a própria
-posição, e ela pula um evento que não consegue ler, com um aviso no log.
+posição, e ela pula um evento que não consegue ler, com um erro no log.
 
 ## O que faz um evento ser estacionado {#what-gets-an-event-parked}
 
-Toda falha no handler de um worker termina no mesmo lugar:
+Os dois workers compartilham o código que pega eventos do grupo. Toda falha, menos uma que veremos logo abaixo, termina
+aqui:
 
 ```csharp
-catch (Exception exception)
+catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
 {
-    _logger.LogError(exception, "Failed to check credit for '{EventId}'.", @event?.Id);
-    await subscription.Nack(PersistentSubscriptionNakEventAction.Park, exception.Message, resolvedEvent);
+    logger.LogError(exception,
+        "Failed to handle event {EventNumber} in '{StreamId}'; parking it.",
+        source.EventNumber, source.EventStreamId);
+    await subscription.Nack(
+        PersistentSubscriptionNakEventAction.Park, exception.Message, resolvedEvent);
 }
 ```
 
-[Código](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs)
+[Código](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs)
 
 Um **nack** é o contrário de um ack: "eu não tratei isto". Com `Park`, o KurrentDB põe o evento de lado na hora, sem
 outra tentativa. Então uma falha que dura um segundo estaciona o evento do mesmo jeito que uma que dura para sempre.
 
-| Por que foi estacionado | O log do worker diz | Reenviar ajuda? |
-|---|---|---|
-| A gravação falhou por um momento, como num timeout | `Failed to check credit for` ou `Failed to decide for`, com o erro | Sim |
-| O evento foi entregue duas vezes, e a primeira deu certo | A mesma linha, com um erro de versão esperada | Não, e não falta nada |
-| O worker não conseguiu ler o evento | `Failed to deserialize event from` | Só depois de corrigir a causa |
+A linha no log é a mesma para qualquer causa. A exceção logo abaixo dela mostra a diferença:
 
-Há mais um caminho. Se um worker fica 30 segundos sem responder, o KurrentDB entrega o evento de novo, e depois de 10
-novas tentativas ele mesmo o estaciona. Os handlers sempre respondem, então neste exemplo é difícil você ver isso.
+| Por que foi estacionado | A exceção no log | Reenviar ajuda? |
+|---|---|---|
+| A gravação falhou por um momento | Um erro do KurrentDB, como um timeout | Sim |
+| O worker não conseguiu ler o evento | Um erro sobre o JSON ou o tipo .NET | Só depois de corrigir a causa |
+
+**Um evento repetido não é estacionado.** Quando um evento vem pela segunda vez e a primeira deu certo, o KurrentDB recusa
+a gravação com um erro de versão esperada. Essa é a única exceção à regra. O worker registra "was already handled" (já foi
+tratado) no log, confirma o evento e segue em frente.
+
+**O KurrentDB precisa estar lá.** Estacionar é um pedido ao KurrentDB. Se ele está fora do ar, o evento não é estacionado.
+Ele espera no grupo e é entregue de novo quando o worker se reconecta.
+
+Há mais um caminho até a bandeja. Se um worker fica 30 segundos sem responder, o KurrentDB entrega o evento de novo, e
+depois de 10 novas tentativas ele mesmo o estaciona. Os workers sempre respondem, então neste exemplo é difícil você ver
+isso.
 
 ## Como aparece na página {#what-it-looks-like-on-the-page}
 
 A página Applications não sabe nada sobre eventos estacionados. Ela só mostra que um pedido parou:
 
-- Um pedido preso em **Submitted** tem um `LoanRequested` que foi estacionado ou nunca chegou ao Credit Check.
+- Um pedido preso em **Submitted** tem um `LoanRequested` que foi estacionado ou que o Credit Check ainda não pegou.
 - Um pedido preso em **Credit checked** tem o mesmo problema com `CreditChecked` e o Decision Engine.
 
-Um worker parado ou ocioso tem a mesma cara. Se todos os pedidos novos estão presos, desconfie primeiro do worker, como
+Um worker parado tem a mesma cara. Se todos os pedidos novos estão presos, desconfie primeiro do worker, como
 [O que acontece quando uma parte falha](/pt-BR/operations/failures) explica. Se só um está preso, procure um evento
 estacionado.
 
@@ -81,16 +94,16 @@ curl http://localhost:32113/subscriptions/%24et-CreditChecked/decision-engine/in
 
 Um item do stream de estacionados é um link, um evento pequeno que aponta para o original em `loanRequest-<id>`. O
 original fica onde estava. Os metadados do próprio link guardam o motivo: as palavras "Client explicitly NAK'ed
-message." e depois a mensagem do erro. Num evento que o worker não conseguiu ler, elas vêm seguidas de "Failed to
-deserialize." no lugar do erro. Clique em **JSON** ao lado de um item para ver isso em **Link metadata**.
+message." e depois a mensagem da exceção. Num evento que o worker não conseguiu ler, essa mensagem diz qual classe ou qual
+JSON causou o problema. Clique em **JSON** ao lado de um item para ver isso em **Link metadata**.
 
 ## Confira o pedido antes {#check-the-application-first}
 
 Antes de mandar qualquer coisa de volta, abra o stream do próprio pedido, `loanRequest-<id>`, e veja o último evento:
 
 - **O evento estacionado é o último.** O trabalho nunca foi feito, e um reenvio pode fazê-lo.
-- **Já existe um evento mais novo.** O trabalho foi feito. O evento estacionado é uma duplicata, e um reenvio falharia
-  do mesmo jeito e o estacionaria de novo.
+- **Já existe um evento mais novo.** O trabalho foi feito. A gravação pode ter sido guardada e só a resposta se perdeu. Um
+  reenvio não faz mal: o worker registra "was already handled" no log e confirma o evento, então ele sai da bandeja.
 
 O motivo está em como os workers gravam. Eles acrescentam com a versão do evento que leram, então a gravação só dá certo
 enquanto aquele evento ainda é o último do stream.
@@ -127,13 +140,12 @@ moveu essa classe, a leitura falha sempre, e um reenvio só passa o evento pela 
 primeiro, inicie o worker e depois reenvie. [Mudar eventos](/pt-BR/beyond/changing-events) explica como mudar um evento
 sem isso.
 
-**É uma duplicata.** Você pode deixá-la lá. Para esvaziar a bandeja, apague o stream de estacionados com **Delete** no
-**Stream Browser**. Isso remove os links e não mexe nos pedidos. Confira cada item antes, já que a bandeja é esvaziada
-inteira.
+**Ninguém precisa mais do trabalho.** Talvez você já tenha enviado um pedido novo no lugar. Você pode deixar o evento na
+bandeja. Para esvaziá-la, apague o stream de estacionados com **Delete** no **Stream Browser**. Isso remove os links e não
+mexe nos pedidos. Confira cada item antes, já que a bandeja é esvaziada inteira.
 
-**O evento nunca chegou ao grupo.** Um pedido pode estar preso sem nada estacionado. Um grupo novo começa no fim do seu
-stream, então um pedido que chegou antes de o grupo existir nunca foi entregue. Não há o que reenviar. O exemplo não tem
-ferramenta para isso. Na prática, você envia um pedido novo ou [apaga os dados](/pt-BR/operations/reset).
+**Nada está estacionado.** Então o problema não é o evento. Ele ainda espera no grupo, porque o worker está parado ou sem
+conexão. Não há o que reenviar. Assim que o worker estiver assinando, ele recebe o evento.
 
 ## Por que estacionar na hora? {#why-park-at-once}
 

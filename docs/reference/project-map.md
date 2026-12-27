@@ -62,7 +62,7 @@ All names begin with `LoanApplication.EventSourcing.`, left out here:
 
 | Folder | What it is | Page |
 |---|---|---|
-| [`Shared`](https://github.com/fredimachado/LoanApplication.EventSourcing/tree/main/src/LoanApplication.EventSourcing.Shared) | The events, and the code that turns them into JSON and back | [How an event is stored](/concepts/storing-events) |
+| [`Shared`](https://github.com/fredimachado/LoanApplication.EventSourcing/tree/main/src/LoanApplication.EventSourcing.Shared) | The events, the code that turns them into JSON and back, and the loop that both workers run | [How an event is stored](/concepts/storing-events) |
 | [`AutomatedApplicants`](https://github.com/fredimachado/LoanApplication.EventSourcing/tree/main/src/LoanApplication.EventSourcing.AutomatedApplicants) | The job that submits four applications | [Automated Applicants](/services/automated-applicants) |
 | [`CreditCheck`](https://github.com/fredimachado/LoanApplication.EventSourcing/tree/main/src/LoanApplication.EventSourcing.CreditCheck) | The worker that scores | [Credit Check](/services/credit-check) |
 | [`DecisionEngine`](https://github.com/fredimachado/LoanApplication.EventSourcing/tree/main/src/LoanApplication.EventSourcing.DecisionEngine) | The worker that decides | [Decision Engine](/services/decision-engine) |
@@ -80,6 +80,7 @@ Each program's folder has the same few files: `Program.cs`, which starts it, the
 |---|---|
 | [`Events/`](https://github.com/fredimachado/LoanApplication.EventSourcing/tree/main/src/LoanApplication.EventSourcing.Shared/Events) | One file per event, plus `IEvent.cs` and `DecisionType.cs` |
 | [`EventStoreExtensions.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/EventStoreExtensions.cs) | `Serialize` and `Deserialize` |
+| [`PersistentSubscriptionExtensions.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs) | `ConsumeAsync`, the loop in which both workers get their events, confirm or park them, and connect again |
 
 ### Underwriting.WebApp
 
@@ -109,15 +110,16 @@ solution, and nothing uses them. They are early copies of code that the sample n
 ## The tests
 
 There is one test project,
-[`LoanApplication.EventSourcing.Underwriting.WebApp.Tests`](https://github.com/fredimachado/LoanApplication.EventSourcing/tree/main/tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests), with three files:
+[`LoanApplication.EventSourcing.Underwriting.WebApp.Tests`](https://github.com/fredimachado/LoanApplication.EventSourcing/tree/main/tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests), with four files:
 
 | File | What it checks |
 |---|---|
 | [`LoanApplicationProjectionTests.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests/LoanApplicationProjectionTests.cs) | What events do to an application's entry |
 | [`LoanApplicationStoreTests.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests/LoanApplicationStoreTests.cs) | The list in memory |
 | [`ManualDecisionTests.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests/ManualDecisionTests.cs) | The rules for a decision by a person |
+| [`EventStoreExtensionsTests.cs`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/tests/LoanApplication.EventSourcing.Underwriting.WebApp.Tests/EventStoreExtensionsTests.cs) | Turning an event into JSON and back |
 
-Nothing tests the two workers, the HTTP API, the JSON of the events or the scripts.
+Nothing tests the two workers, the HTTP API or the scripts.
 [Run the checks](/contributing/checks) shows how to run the tests and says more about these gaps.
 
 ## The documentation

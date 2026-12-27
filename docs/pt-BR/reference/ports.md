@@ -45,9 +45,9 @@ contêiner dele segue rodando e tem a porta 32113 só para si, então você aind
 Todos estão nas [launch settings do AppHost](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.AppHost/Properties/launchSettings.json). O perfil `https` é o padrão. Você mesmo
 só abre a primeira linha da tabela. O Aspire imprime um link que já faz o login.
 
-O perfil `http` não inicia do jeito que está. O Aspire recusa endereços sem criptografia para o painel, a menos que a
-variável de ambiente `ASPIRE_ALLOW_UNSECURED_TRANSPORT` seja `true`, e o perfil não a define. Defina a variável você mesmo
-antes de usar esse perfil. O AppHost então inicia a aplicação web também com o perfil `http` dela, e ela só responde em
+Para usar o perfil `http`, acrescente `--launch-profile http` ao `dotnet run`. O Aspire recusa endereços sem criptografia
+para o painel, a menos que a variável de ambiente `ASPIRE_ALLOW_UNSECURED_TRANSPORT` seja `true`, então esse perfil a
+define. O AppHost então inicia a aplicação web também com o perfil `http` dela, e ela só responde em
 `http://localhost:5285`, sem redirecionamento.
 
 ## Um programa sozinho {#one-program-by-itself}

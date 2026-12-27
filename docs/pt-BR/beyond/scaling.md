@@ -21,10 +21,10 @@ as pastas, e quanto mais pastas existem, mais demora a cópia de cada manhã.
 Cada worker trata um evento de cada vez e então espera dois segundos:
 
 ```csharp
-await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
 ```
 
-[Código](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs)
+[Código](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs)
 
 A pausa existe para você conseguir acompanhar um pedido na tela. Ela também define o teto: no máximo 30 pedidos por
 minuto para um worker, por mais rápido que seja o computador. Para trabalho de verdade, apague-a.
@@ -32,8 +32,8 @@ minuto para um worker, por mais rápido que seja o computador. Para trabalho de 
 ::: warning Uma pausa maior causaria duplicatas
 O KurrentDB envia a um worker até 10 eventos adiantados e espera uma resposta para cada um em até 30 segundos. O último
 deles espera pelas pausas anteriores, hoje uns 20 segundos ao todo. Com uma pausa de quatro segundos, esperaria uns 40, e o
-KurrentDB o entregaria de novo. A verificação de versão recusa o trabalho repetido, mas cada repetição registra um erro no
-log e custa mais uma pausa.
+KurrentDB o entregaria de novo. A verificação de versão recusa o trabalho repetido, então não há prejuízo, mas os workers
+gastariam cada vez mais tempo com eventos que já foram tratados.
 :::
 
 ## Várias cópias de um worker {#several-copies-of-a-worker}
@@ -50,9 +50,8 @@ flowchart TB
   B --> K
 ```
 
-Nada no código precisa mudar, a não ser por uma corrida logo no primeiro início. As duas cópias perguntam se o grupo
-existe, as duas ouvem não, e as duas tentam criá-lo. A segunda tentativa falha, e aquele programa para. Criar o grupo uma
-vez, antes de os workers iniciarem, evita isso.
+Nada no código precisa mudar. Até o primeiro início de todos é seguro. As duas cópias tentam criar o grupo, uma delas
+recebe a resposta "já existe" e a ignora, e depois as duas se conectam.
 
 ### E a ordem? {#what-about-the-order}
 
@@ -127,9 +126,8 @@ isso importar. Duas coisas valem saber quando você planeja:
 ## O que este projeto acrescentaria primeiro {#what-this-project-would-add-first}
 
 1. Tirar a pausa de dois segundos, ou torná-la uma configuração que seja zero fora da demonstração.
-2. Criar os grupos de assinatura num lugar só, antes de qualquer worker iniciar.
-3. Dividir a lista da API em páginas, e carregar o histórico sob demanda.
-4. Mover o modelo de leitura para um banco de dados, mas só quando o início demorar mais do que alguém aceita esperar.
+2. Dividir a lista da API em páginas, e carregar o histórico sob demanda.
+3. Mover o modelo de leitura para um banco de dados, mas só quando o início demorar mais do que alguém aceita esperar.
 
 <div class="deeper">
 

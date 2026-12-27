@@ -51,8 +51,9 @@ pergunta só pode ser feita depois que o Decision Engine encaminhou o pedido par
 já terminaram com ele, então o evento a mais não consegue atrapalhá-los.
 
 Um evento que pode vir a **qualquer** momento, como uma observação do solicitante, seria diferente. Guardado entre
-`LoanRequested` e `CreditChecked`, ele faria a gravação do Credit Check falhar, e o pedido ficaria sem score.
-[Versões e conflitos](/pt-BR/concepts/concurrency) mostra do que os workers precisariam então.
+`LoanRequested` e `CreditChecked`, ele faria o KurrentDB recusar a gravação do Credit Check. O worker entende uma recusa
+como "já foi tratado", confirma o evento e segue em frente. O pedido ficaria sem score, com apenas uma linha de informação
+no log. [Versões e conflitos](/pt-BR/concepts/concurrency) mostra do que os workers precisariam então.
 :::
 
 ## 1. O teste {#_1-the-test}
@@ -371,7 +372,7 @@ Os dois trechos são linhas que o desenho já tem, então as visualizações 2D 
 
 ## 8. Experimente {#_8-try-it}
 
-1. Rode `dotnet test`. Agora deve haver 16 testes, e todos devem passar.
+1. Rode `dotnet test`. Agora deve haver 20 testes, e todos devem passar.
 2. [Inicie o exemplo](/pt-BR/run/aspire) e recarregue as abas do navegador que já estavam abertas. Uma página antiga não
    conhece o status novo.
 3. Abra um pedido em **Needs review**, digite uma pergunta e clique em **Ask for information**. O selo deve mudar para
@@ -384,7 +385,7 @@ idiomas, e [rode as verificações](/pt-BR/contributing/checks) da documentaçã
 
 ::: details Mais fundo: a mesma mudança num sistema em uso
 Na sua máquina, você para tudo e inicia a versão nova. Com duas cópias da aplicação web num servidor, uma antiga e uma nova
-rodam lado a lado por um momento. A antiga não encontra a classe do evento novo e o pula, com um aviso no log. A partir daí
+rodam lado a lado por um momento. A antiga não encontra a classe do evento novo e o pula, com um erro no log. A partir daí
 ela responde 409 a toda decisão sobre aquele pedido.
 
 Então publique primeiro a parte que lê (os passos 1 a 3 e o status na página), e o botão depois.

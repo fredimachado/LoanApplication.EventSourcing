@@ -3,8 +3,8 @@
 ::: tip Em resumo
 Um worker pode receber o mesmo evento duas vezes. Não há como evitar, então o trabalho precisa ser seguro para repetir.
 Neste exemplo, um evento repetido não consegue acrescentar um segundo score nem uma segunda decisão, porque o KurrentDB
-recusa a escrita. Esta página acompanha um evento durante uma queda, mostra o que fica para trás e explica por que os
-eventos estacionados merecem um olhar.
+recusa a escrita, e o worker entende a recusa como "já foi tratado". Esta página acompanha um evento durante uma queda e
+explica por que todo o resto que dá errado é estacionado e precisa de um olhar.
 :::
 
 ## O entregador que quer uma assinatura {#the-courier-who-wants-a-signature}
@@ -42,7 +42,16 @@ avalia.
 
 ## Uma queda, passo a passo {#one-crash-step-by-step}
 
-O momento interessante fica entre estas duas linhas do Credit Check:
+O momento interessante fica entre estas duas linhas, que os dois workers compartilham:
+
+```csharp
+await handle(resolvedEvent, stoppingToken);
+await subscription.Ack(resolvedEvent);
+```
+
+[Código](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs)
+
+No Credit Check, `handle` é o método `CheckCreditScore`, e guardar o score é quase a última coisa que ele faz:
 
 ```csharp
 await _kurrentDBClient.AppendToStreamAsync(
@@ -50,13 +59,12 @@ await _kurrentDBClient.AppendToStreamAsync(
     StreamState.StreamRevision(resolvedEvent.Event.EventNumber),
     [creditChecked.Serialize()],
     cancellationToken: cancellationToken);
-
-await subscription.Ack(resolvedEvent);
 ```
 
 [Código](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs)
 
-Se o programa parar bem entre as duas, o score está guardado, mas o KurrentDB não sabe que o evento foi tratado.
+Se o programa parar depois dessa escrita e antes do ack, o score está guardado, mas o KurrentDB não sabe que o evento foi
+tratado.
 
 ```mermaid
 sequenceDiagram
@@ -71,7 +79,7 @@ sequenceDiagram
   G->>C: LoanRequested, número 0, de novo
   C->>S: Acrescente CreditChecked, score 2, espero 0
   S-->>C: Recusado, o stream está em 1 ou depois
-  C->>G: Nack, estacione este evento
+  C->>G: Ack, já foi tratado
 ```
 
 1. O Credit Check recebe `LoanRequested`, que é o número 0 no seu stream. Ele sorteia um score, 6, e acrescenta
@@ -82,36 +90,62 @@ sequenceDiagram
    score novo, talvez 2.
 5. Ele escreve com "espero 0" de novo. O stream está em 1, ou já mais à frente. O KurrentDB
    [recusa](/pt-BR/concepts/concurrency), e o cliente lança uma `WrongExpectedVersionException`.
-6. O bloco `catch` registra o erro no log e estaciona o evento. O grupo passa para o próximo.
+6. O worker captura essa exceção, registra no log que o evento já foi tratado e o confirma. O grupo passa para o próximo.
 
 O histórico do pedido fica intacto. Ele tem uma solicitação, um score e uma resposta das regras, como se a queda nunca
 tivesse acontecido. O score 2 nunca foi guardado, então ninguém consegue agir com base nele.
 
 Uma operação que você pode repetir sem mudar o resultado de novo se chama **idempotente**. A escrita com uma revisão
-esperada não é bem isso, porque a segunda tentativa termina em erro, mas o stream acaba igual.
+esperada não é bem isso, porque a segunda tentativa termina numa exceção, mas o stream acaba igual. O worker como um todo
+é idempotente, porque sabe o que essa exceção significa.
 
 ## O que a queda deixa para trás {#what-the-crash-leaves-behind}
 
-O pedido está bem, mas o evento deixa rastros que parecem um problema:
+Uma linha no log, e nada que precise de uma pessoa:
 
-- **Um evento estacionado** no grupo `credit-check`. O motivo começa com "Client explicitly NAK'ed message." e depois diz
-  "Append failed due to WrongExpectedVersion", com o stream, a versão que ele esperava e a real.
-- **Um erro no log:** "Failed to check credit for", com o id do pedido.
-- **Uma linha enganosa** logo antes: "Credit checked for ... with score '2'". O código escreve essa linha antes da escrita
-  no stream, então o log mostra um score que nunca foi guardado. Quando o log e o stream discordam, acredite no stream.
+```text
+Event 0 in 'loanRequest-0f9c…' was already handled.
+```
 
-Reenviar esse evento estacionado não o resolve. Ele é recusado de novo e estacionado de novo. Você pode deixá-lo onde está
-ou [esvaziar os eventos estacionados](/pt-BR/operations/parked-events) depois de olhar todos eles.
+É uma linha de informação, não um erro. Este é o código por trás dela:
+
+```csharp
+catch (WrongExpectedVersionException)
+{
+    // The answer to this event is already in the stream, so this is a second delivery.
+    logger.LogInformation("Event {EventNumber} in '{StreamId}' was already handled.",
+        source.EventNumber, source.EventStreamId);
+    await subscription.Ack(resolvedEvent);
+}
+```
+
+[Código](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs)
+
+O score 2 não aparece em lugar nenhum. O Credit Check só escreve "Credit checked for ... with score" depois da escrita no
+stream, então todo score que está no log também está no stream.
+
+::: details Quando um conflito é mesmo uma repetição?
+O worker não olha dentro do stream. Ele conclui: "o stream já passou deste evento, então alguém já respondeu a ele". Isso
+só está certo enquanto cada etapa puder ser seguida apenas pela etapa seguinte, e neste processo é assim. Só o Credit
+Check escreve depois de `LoanRequested`, e só o Decision Engine escreve depois de `CreditChecked`.
+
+Num processo em que outro evento pudesse entrar no meio, a conclusão estaria errada: o evento seria confirmado, e o
+trabalho nunca seria feito. Nesse caso, leia o stream antes e confira se a resposta está mesmo lá.
+[Concorrência otimista](/pt-BR/concepts/concurrency) volta a esse ponto.
+:::
 
 ## Por que os eventos estacionados merecem um olhar {#why-the-parked-events-deserve-a-look}
 
-O `catch` nos dois workers captura todas as exceções e sempre faz o mesmo:
+Um segundo `catch` captura todas as outras exceções e sempre faz o mesmo:
 
 ```csharp
-catch (Exception exception)
+catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
 {
-    _logger.LogError(exception, "Failed to check credit for '{EventId}'.", @event?.Id);
-    await subscription.Nack(PersistentSubscriptionNakEventAction.Park, exception.Message, resolvedEvent);
+    logger.LogError(exception,
+        "Failed to handle event {EventNumber} in '{StreamId}'; parking it.",
+        source.EventNumber, source.EventStreamId);
+    await subscription.Nack(
+        PersistentSubscriptionNakEventAction.Park, exception.Message, resolvedEvent);
 }
 ```
 
@@ -120,16 +154,18 @@ diferentes na mesma caixa:
 
 | Por que foi estacionado | O pedido | Do que precisa |
 |---|---|---|
-| Uma repetição de trabalho já feito | Seguiu em frente | Nada |
 | O evento não pôde ser lido | Parado | Uma correção no código, depois um reenvio |
-| A escrita falhou por outro motivo, como um tempo esgotado | Parado | Um reenvio |
+| A escrita falhou, por exemplo por tempo esgotado | Quase sempre parado | Um reenvio |
 
-Vale conhecer a terceira linha. Não há segunda tentativa. Se o KurrentDB estiver ocupado demais para uma única escrita, o
-evento é estacionado na hora, e o pedido fica em Submitted ou CreditChecked até que uma pessoa o reenvie. Nada na página
+Vale conhecer a segunda linha. Não há segunda tentativa. Se o KurrentDB estiver ocupado demais para uma única escrita, o
+evento é estacionado na hora, e o pedido fica em Submitted ou Credit checked até que uma pessoa o reenvie. Nada na página
 web diz que ele está parado.
 
-Então um evento estacionado é uma pergunta, "este trabalho foi feito?", e o stream do próprio pedido tem a resposta. Se
-`CreditChecked` está lá, o trabalho foi feito. Se o stream termina em `LoanRequested`, não foi.
+Se o KurrentDB sumiu de vez, nada é estacionado. O nack também não chega, então o worker se conecta de novo assim que
+consegue, e o evento volta.
+
+Então um evento estacionado é uma pergunta, "este trabalho foi feito?", e o stream do próprio pedido tem a resposta. Se o
+stream termina em `LoanRequested`, não foi. Se `CreditChecked` está lá, foi, e um reenvio não faz mal.
 [Eventos estacionados](/pt-BR/operations/parked-events) mostra onde olhar e como reenviar.
 
 ::: details Se a escrita estourou o tempo, ela foi guardada ou não?
@@ -142,21 +178,8 @@ não foi, a segunda entra.
 
 ## Como deixar isso mais organizado {#how-to-make-it-tidier}
 
-Três mudanças separariam o inofensivo do sério. Nenhuma delas está no repositório, que mantém os workers o mais curtos
-possível.
-
-**Trate um conflito como concluído.** Se o stream já passou deste evento, alguém já respondeu a ele:
-
-```csharp
-// Not in the repository.
-catch (WrongExpectedVersionException)
-{
-    await subscription.Ack(resolvedEvent);
-}
-```
-
-Isso só está certo enquanto cada etapa puder ser seguida apenas pela etapa seguinte. Num processo com outros eventos, leia
-o stream antes e confira se a resposta está mesmo lá.
+Duas mudanças deixariam menos trabalho para uma pessoa. Nenhuma delas está no repositório, que mantém os workers o mais
+curtos possível.
 
 **Tente de novo antes de estacionar.** Para qualquer outro erro, `PersistentSubscriptionNakEventAction.Retry` pede ao
 KurrentDB que envie o evento de novo. Depois de 10 novas tentativas, o próprio KurrentDB o estaciona. Assim um problema

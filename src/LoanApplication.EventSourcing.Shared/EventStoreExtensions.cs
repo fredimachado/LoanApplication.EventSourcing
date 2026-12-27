@@ -7,31 +7,17 @@ namespace LoanApplication.EventSourcing.Shared;
 
 public static class EventStoreExtensions
 {
-    public static T? Deserialize<T>(this ResolvedEvent resolvedEvent) where T : class
+    // Throws when the event cannot be read, so the caller decides whether to park or skip it.
+    public static T Deserialize<T>(this ResolvedEvent resolvedEvent) where T : class
     {
-        try
-        {
-            var eventClrTypeName = JsonDocument.Parse(resolvedEvent.Event.Metadata)
-                .RootElement
-                .GetProperty("EventClrTypeName")
-                .GetString();
+        var eventClrTypeName = JsonDocument.Parse(resolvedEvent.Event.Metadata)
+            .RootElement
+            .GetProperty("EventClrTypeName")
+            .GetString();
 
-            return JsonSerializer.Deserialize(
-                Encoding.UTF8.GetString(resolvedEvent.Event.Data.Span),
-                Type.GetType(eventClrTypeName!)!) as T;
-        }
-        catch (Exception exception)
-        {
-            Console.WriteLine($"Exception: {exception.Message}");
-            Console.WriteLine($"Stack Trace: {exception.StackTrace}");
-            if (exception.InnerException != null)
-            {
-                Console.WriteLine($"Inner Exception: {exception.InnerException.Message}");
-                Console.WriteLine($"Inner Stack Trace: {exception.InnerException.StackTrace}");
-            }
-        }
-
-        return null;
+        return (T)JsonSerializer.Deserialize(
+            Encoding.UTF8.GetString(resolvedEvent.Event.Data.Span),
+            Type.GetType(eventClrTypeName!, throwOnError: true)!)!;
     }
 
     public static EventData Serialize<T>(this T @event) where T : class, IEvent

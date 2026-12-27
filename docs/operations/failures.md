@@ -2,8 +2,8 @@
 
 ::: tip In short
 No program in this sample calls another one, so a stopped program does not break the rest. Its work waits in KurrentDB,
-the database that stores the events, and goes on when the program is back. KurrentDB itself is the exception. When it
-stops, nothing can be written, and the two workers do not reconnect by themselves afterwards: you have to restart them.
+the database that stores the events, and goes on when the program is back. KurrentDB itself is the exception. While it
+is down, nothing can be written. When it is back, all the programs that read from it connect again by themselves.
 :::
 
 ## When a desk is empty
@@ -23,7 +23,7 @@ If the filing room is locked, everyone is stuck. The filing room of this sample 
 | Decision Engine | Everything before the decision | Applications stay **Credit checked** | Start it. It works through the pile |
 | Underwriting | Scoring and automatic decisions | Referrals, and everything on screen | Start it. It reads all events again |
 | Automated Applicants | Everything else | Nothing | Nothing to recover |
-| KurrentDB | Reading the page as it was | Everything that writes | `docker start`, then **restart both workers** |
+| KurrentDB | Reading the page as it was | Everything that writes | `docker start`. The other programs connect again by themselves |
 
 You can try each one with the exercises in [Break it yourself](/run/break-it).
 
@@ -99,107 +99,82 @@ docker start eventstore-<code>
 [Reset the data](/operations/reset#you-may-lose-the-data-without-asking) lists the other cases in which that happens.
 :::
 
-### The workers do not come back by themselves
+### The workers come back by themselves
 
-The web app reads in a loop. When its subscription fails, it logs "dropped; resubscribing", waits two seconds and starts
-again from the last position it saw. It recovers without help.
-
-The two workers have no loop. When their subscription ends, the KurrentDB client calls this method once:
+Both workers and the web app read inside a loop. When a subscription fails, the program logs the error, waits two
+seconds and subscribes again. In the workers, the loop ends like this:
 
 ```csharp
-private void SubscriptionDropped(PersistentSubscription subscription,
-    SubscriptionDroppedReason reason, Exception? exception)
-{
-    _logger.LogError(exception,
-        "Subscription Dropped for '{EventStoreStream}' with reason '{SubscriptionDroppedReason}'.",
-        subscription.SubscriptionId, reason);
+    catch (Exception exception)
+    {
+        logger.LogError(exception,
+            "Subscription to '{StreamName}' in group '{GroupName}' dropped; resubscribing.",
+            streamName, groupName);
+    }
+
+    await Task.Delay(RetryDelay, stoppingToken);
 }
 ```
 
-[Source](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs)
+[Source](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/PersistentSubscriptionExtensions.cs)
 
-It writes a log line and nothing else. The client does not subscribe again, and the program keeps running with no work
-to do. It even looks healthy. `/health` checks that the program can read from KurrentDB, so it answers `503` while
-KurrentDB is down and is fine again as soon as KurrentDB returns. The only signs left are the log line and applications
-that no longer move.
+As long as KurrentDB is down, you see this error again every few seconds, in **credit-check**, **decision-engine** and
+**underwriting**. When KurrentDB answers, each of them logs that it is subscribed, and the work goes on where it
+stopped. The workers go on with the position of their group, the web app with the last position it saw. Applications
+that stood at **Submitted** or **Credit checked** get their next step. You don't have to restart anything.
 
-::: warning After KurrentDB was down
-Restart **credit-check** and **decision-engine**, for example with **Restart** in the **...** menu of each one's row on the
-Aspire dashboard. Until you do, new applications stay on **Submitted**.
-:::
+`/health` checks that the program can read from KurrentDB. It answers `503` while KurrentDB is down and is fine again as
+soon as KurrentDB returns.
 
-This is the weakest spot of the sample. It keeps the workers short enough to read in one sitting, and a person is
-watching. In a real system, the worker should subscribe again by itself.
+::: details Deeper: the event a worker was busy with
+The connection can break while a worker handles an event. What happens then depends on how far it got:
 
-::: details Deeper: a worker that subscribes again
-**Not built.** The client library also offers `SubscribeToStream`, which returns the messages as a stream you read in a
-loop. A worker could then have the same shape as the web app's
-[`UnderwritingService`](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Underwriting.WebApp/UnderwritingService.cs):
+- **The result was not stored yet.** The append fails. The worker tries to park the event, but that needs KurrentDB
+  too, so it fails as well and the subscription drops. After the reconnect, the event is delivered again and handled.
+- **The result was stored, but the ack got lost.** The event is delivered again too. This time KurrentDB refuses the
+  append, because the result is already there, and the worker logs "was already handled".
 
-```csharp
-while (!stoppingToken.IsCancellationRequested)
-{
-    try
-    {
-        await using var subscription = _subscriptionsClient.SubscribeToStream(
-            StreamName, GroupName, cancellationToken: stoppingToken);
-
-        await foreach (var message in subscription.Messages.WithCancellation(stoppingToken))
-        {
-            if (message is PersistentSubscriptionMessage.Event(var resolvedEvent, _))
-                await Handle(subscription, resolvedEvent, stoppingToken);
-        }
-    }
-    catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
-    {
-        _logger.LogError(exception, "Subscription to '{StreamName}' dropped.", StreamName);
-    }
-
-    await Task.Delay(TimeSpan.FromSeconds(2), stoppingToken);
-}
-```
-
-`Handle` stands for the code that is in `EventAppeared` today. The smallest alternative is to stop the whole program
-from `SubscriptionDropped` and let whatever runs it start it again. Aspire does not do that on your machine.
+There is a case in between. If only the append fails, for example because KurrentDB was too busy for a moment, parking
+works. Then the event is [parked](/operations/parked-events) after this one attempt, although nothing is wrong with it,
+and waits until somebody replays it.
 :::
 
 ### What the group remembers after a restart
 
 A group does not save its position after every event. With the default settings the sample uses, KurrentDB writes a
-**checkpoint**, the saved position, only after at least 10 handled events. That gives two edge cases when KurrentDB
-restarts:
+**checkpoint**, the saved position, only after at least 10 handled events. So when KurrentDB restarts, a group can go
+back a little:
 
-- **A checkpoint exists.** The events handled after it, up to 9 or so, are delivered again. The worker's write fails,
-  because each of those applications already has its next event, and the event is
-  [parked](/operations/parked-events), which means set aside. That is noise, not damage.
+- **A checkpoint exists.** The events handled after it, up to 9 or so, are delivered again.
 - **No checkpoint exists yet**, because fewer than 10 events were handled since the group was created. The group starts
-  again where a new group starts, which by default is the **end** of the stream. An event that was still waiting is
-  skipped, and its application stays where it was.
+  again where a new group starts, at the first event, and all events are delivered again.
+
+Nothing is lost, and nothing happens twice. Each of those applications already has its next event, so KurrentDB refuses
+the worker's write. The worker logs "Event 0 in 'loanRequest-…' was already handled." and goes on. A row of these lines
+after a restart is normal.
 
 ## A worker's first start
 
-The same default matters on the very first run. A new group reads only events that arrive after it was created. All four
-programs start as soon as KurrentDB is ready, and Automated Applicants writes its first application at once. If that
-write lands before Credit Check has created its group, no worker ever sees the application, and it stays on
-**Submitted**.
+All four programs start as soon as KurrentDB is ready, and Automated Applicants writes its first application at once.
+That write can land before Credit Check has created its group. It makes no difference, because a new group begins at the
+first event of its stream and not at the moment it was created. The code asks for that with
+`startFrom: StreamPosition.Start`. [Persistent subscriptions](/concepts/persistent-subscriptions) covers the settings.
 
-Passing `startFrom: StreamPosition.Start` to `PersistentSubscriptionSettings` would close that gap for new groups.
-[Persistent subscriptions](/concepts/persistent-subscriptions) covers the settings.
-
-If KurrentDB is not reachable at all when a worker starts, creating the group fails and the program stops with an
-error.
+If KurrentDB is not reachable at all when a worker starts, creating the group fails. The worker logs the error and tries
+again every two seconds, in the same loop as above, until KurrentDB answers.
 
 ## A crash between two steps
 
 A worker does two things for each event: it writes the result, then tells KurrentDB "done", the **ack**. It can stop
 between the two. KurrentDB delivers the event again, and the worker computes a new random score. But it writes with the
 condition "only if the application is still at the version I read". It no longer is, so KurrentDB refuses the write and
-the application keeps its first score. The repeated event is parked.
+the application keeps its first score. The worker sees the refusal, logs that the event was already handled, and
+acknowledges it.
 
 <div class="deeper">
 
 **Go deeper:** [Duplicates, retries and parking](/concepts/delivery) follows that case step by step, and
-[What to watch in production](/beyond/monitoring) says how to notice an idle worker before a customer does.
+[What to watch in production](/beyond/monitoring) says how to notice a stuck application before a customer does.
 
 </div>
 

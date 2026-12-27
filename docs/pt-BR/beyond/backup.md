@@ -67,8 +67,9 @@ docker run --rm --volumes-from <kurrentdb container> -v "$PWD/backup:/backup" \
 docker start <kurrentdb container>
 ```
 
-Nesses minutos, ninguém consegue enviar nem decidir pedidos. E neste exemplo há um segundo passo: depois que o KurrentDB
-foi parado, [reinicie os dois workers](/pt-BR/operations/failures), porque eles não assinam de novo sozinhos.
+Nesses minutos, ninguém consegue enviar nem decidir pedidos. Depois, nada mais precisa ser reiniciado. Os workers e a
+aplicação web tentam de novo a cada dois segundos e [continuam sozinhos](/pt-BR/operations/failures) quando o KurrentDB
+volta.
 
 Depois copie o arquivo para outra máquina. Um backup no mesmo disco ajuda contra enganos, não contra um disco quebrado.
 
@@ -119,8 +120,8 @@ com certificados, enquanto este exemplo usa uma conexão sem criptografia, entã
 primeiro.
 
 Há mais um ponto. As assinaturas persistentes só rodam no líder. Quando outro servidor vira o líder, as assinaturas dos
-workers terminam, e hoje os workers ficariam ociosos depois disso. Um cluster sem workers que assinam de novo
-transformaria uma interrupção curta numa parada silenciosa.
+workers terminam. O laço que traz os workers de volta depois de um reinício do KurrentDB deve ajudar aqui também. Mas este
+exemplo só usou um servidor até hoje, então pare o líder de um cluster de teste antes de confiar nisso.
 :::
 
 Os outros programas são mais fáceis. Os workers não guardam nada, então uma segunda cópia pode assumir a qualquer
@@ -131,8 +132,7 @@ atenção.
 
 1. Um backup do volume toda noite no servidor, copiado para outra máquina.
 2. Uma restauração praticada, com os passos anotados.
-3. Workers que assinam de novo depois de uma interrupção. Sem isso, um cluster traz pouco.
-4. Um cluster de três, só quando alguns minutos fora do ar custarem mais do que operá-lo.
+3. Um cluster de três, só quando alguns minutos fora do ar custarem mais do que operá-lo.
 
 ## Saiba mais {#learn-more}
 

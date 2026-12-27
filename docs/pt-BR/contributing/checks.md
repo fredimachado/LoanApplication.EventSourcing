@@ -2,8 +2,8 @@
 
 ::: tip Em resumo
 Dois comandos verificam o código: `dotnet build` e `dotnet test`. Eles não precisam do Docker nem de um banco de dados
-rodando. Os 13 testes cobrem as regras e a lista da aplicação web, e nada mais. Esta página diz como rodá-los, o que eles
-provam, o que nenhum teste olha e como verificar esta documentação.
+rodando. Os 17 testes cobrem as regras e a lista da aplicação web e o JSON de um evento, e nada mais. Esta página diz como
+rodá-los, o que eles provam, o que nenhum teste olha e como verificar esta documentação.
 :::
 
 ## Uma revisão antes de a pasta sair da mesa {#proofreading-before-the-folder-leaves-the-desk}
@@ -49,7 +49,8 @@ Há um projeto de testes, `LoanApplication.EventSourcing.Underwriting.WebApp.Tes
 |---|---|---|
 | `LoanApplicationProjectionTests` | 5 | Cada evento muda um pedido do jeito certo |
 | `LoanApplicationStoreTests` | 3 | A lista: busca por id, ordem, ids desconhecidos, "em dia" |
-| `ManualDecisionTests` | 5 | Quem pode decidir o quê, e que evento sai |
+| `ManualDecisionTests` | 6 | Quem pode decidir o quê, e que evento sai |
+| `EventStoreExtensionsTests` | 3 | Um evento sobrevive à ida para JSON e à volta, e um ilegível lança uma exceção |
 
 Todos são **testes de unidade**. Eles chamam uma função com valores e olham o que volta:
 
@@ -75,8 +76,8 @@ funciona porque as regras são [funções simples](/pt-BR/concepts/business-rule
 | Parte | Um erro apareceria como |
 |---|---|
 | As faixas de score no Decision Engine | Um score 7 que vai parar com um analista |
-| Os dois workers: posições, estacionamento, novas tentativas | Pedidos que param de andar |
-| Guardar e ler eventos como JSON | Eventos antigos que já não podem ser lidos |
+| Os dois workers: posições, estacionamento, reconexão | Pedidos que param de andar |
+| Ler eventos antigos com classes que mudaram | Eventos antigos que já não podem ser lidos |
 | Os endpoints HTTP | Um código de status errado |
 | A verificação de versão com um KurrentDB de verdade | Duas decisões para um pedido |
 | O JavaScript das duas páginas | Uma página vazia ou um erro no console do navegador |
@@ -91,12 +92,14 @@ mudou um worker ou um evento, reinicie também a aplicação web e confira se os
 que os eventos antigos ainda podem ser lidos.
 
 ::: details Mais fundo: como as partes sem teste poderiam ser testadas
-**As faixas de score** ficam dentro de `DecideOnCreditScore`, entre os logs e a chamada ao banco de dados. Se você mover os
-três ramos do `if` para uma função própria, que recebe um `CreditChecked` e devolve um evento, consegue testar os scores 4,
-5, 6 e 7 do mesmo jeito que a decisão manual.
+**As faixas de score** ficam dentro de `DecideOnCreditScore`, entre a leitura do evento e a chamada ao banco de dados. Se
+você mover os três ramos do `if` para uma função própria, que recebe um `CreditChecked` e devolve um evento, consegue
+testar os scores 4, 5, 6 e 7 do mesmo jeito que a decisão manual.
 
-**O formato guardado** também não precisa de um banco de dados. Um teste pode ter o JSON de um evento antigo como texto e
-verificar que as classes atuais ainda o leem. [Mudar eventos](/pt-BR/beyond/changing-events) explica por que isso importa.
+**Eventos antigos** também não precisam de um banco de dados. `EventStoreExtensionsTests` grava e lê com a mesma classe,
+então continua passando depois que alguém renomeia um campo. Outro teste poderia ter o JSON de um evento antigo como texto
+e verificar que as classes atuais ainda o leem. [Mudar eventos](/pt-BR/beyond/changing-events) explica por que isso
+importa.
 
 **Os workers e a verificação de versão** precisam de um KurrentDB de verdade. O
 [Testcontainers](https://dotnet.testcontainers.org/) inicia um num contêiner enquanto o teste dura. Esses testes são mais

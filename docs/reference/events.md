@@ -80,8 +80,8 @@ rules:
 
 When an event is read back, a field that the JSON lacks becomes `null`, `0` or the type's other empty value, without an
 error. Extra fields are ignored. Names must match exactly, upper and lower case included. If the JSON is broken or the
-class cannot be found, `Deserialize` writes the error to the console and returns `null`. The workers then park the event,
-and the web app skips it.
+class cannot be found, `Deserialize` throws an exception. The workers then park the event, and the web app skips it. Both
+write an error to their log.
 
 ## LoanRequested
 
@@ -252,16 +252,17 @@ Every append says in which state it expects the stream:
 |---|---|---|
 | Stream | `$et-LoanRequested` | `$et-CreditChecked` |
 | Group | `credit-check` | `decision-engine` |
-| Created by | The program, at its start, if the stream has no group | The same |
+| Created by | The program, each time it connects, if the group does not exist | The same |
 | Parked stream | `$persistentsubscription-$et-LoanRequested::credit-check-parked` | `$persistentsubscription-$et-CreditChecked::decision-engine-parked` |
 
-Both groups are created with `new PersistentSubscriptionSettings(resolveLinkTos: true)`. The other settings keep the
+Both groups are created with
+`new PersistentSubscriptionSettings(resolveLinkTos: true, startFrom: StreamPosition.Start)`. The other settings keep the
 defaults of the KurrentDB client 1.6.1:
 
 | Setting | Value | Meaning |
 |---|---|---|
 | `ResolveLinkTos` | `true`, set by the code | Deliver the event behind a link and not the link |
-| `StartFrom` | The end of the stream | A new group gets only events that arrive after its creation |
+| `StartFrom` | The start of the stream, set by the code | A new group also gets the events that were stored before its creation |
 | `MessageTimeout` | 30 seconds | An event without an ack by then is delivered again |
 | `MaxRetryCount` | 10 | After that many retries KurrentDB parks the event itself |
 | `ConsumerStrategyName` | `RoundRobin` | Several subscribers take turns |

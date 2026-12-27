@@ -124,14 +124,20 @@ evento visto, então ele recebe só o que perdeu.
 `caughtUp` continua `true` depois de uma reconexão, de propósito. Os eventos que chegaram durante a pausa são novidade de
 verdade para os navegadores abertos, então são enviados.
 
+Os workers passam por uma queda de conexão do mesmo jeito, com
+[um laço próprio](/pt-BR/concepts/persistent-subscriptions). A diferença é o marcador: o deles está no KurrentDB, então
+eles simplesmente pedem o próximo evento.
+
 ::: details Por que nenhum evento é aplicado duas vezes
 O laço avança `start` antes de aplicar o evento, não depois. Se algo falhar enquanto o evento é tratado, a próxima
 assinatura começa depois daquele evento, e não nele.
 
 Essa ordem combina com este programa. Do contrário, a visão de um pedido ganharia a mesma linha duas vezes no histórico,
-porque a [projeção](/pt-BR/concepts/read-models) não confere se já viu um evento. Aplicar um evento é uma pequena mudança
-na memória, que dificilmente falha. O passo que pode falhar é a mensagem para os navegadores, e, se ela se perder, a
-próxima atualização da página conserta.
+porque a [projeção](/pt-BR/concepts/read-models) não confere se já viu um evento.
+
+Duas coisas podem falhar depois do avanço. Um evento que não pode ser lido ou aplicado é registrado como erro no log e
+pulado, e o laço segue com o próximo. Uma mensagem para os navegadores que falha encerra a assinatura, e o laço assina de
+novo depois daquele evento. Se a mensagem se perdeu, a próxima atualização da página conserta.
 
 Um leitor que escreve num banco de dados escolheria o contrário ou, melhor ainda, salvaria o marcador e o resultado numa
 única transação.
@@ -165,8 +171,8 @@ KurrentDB pula o resto mais uma vez. Para uma pausa de alguns segundos, isso nã
 | Cada evento vai para | Um worker do grupo | Todos os leitores |
 | Resposta por evento | Ack ou nack | Nenhuma |
 | Ordem | Em geral, sem promessa | Sempre |
-| Quando um evento falha | Nova tentativa ou [estacionamento](/pt-BR/concepts/delivery) | O leitor decide, aqui ele pula |
-| Recomeçar do início | Crie o grupo de novo, a partir de `StreamPosition.Start` | Comece com `FromAll.Start` |
+| Quando um evento falha | Nova tentativa ou [estacionamento](/pt-BR/concepts/delivery) | O leitor decide, aqui ele registra um erro no log e pula |
+| Recomeçar do início | Apague o grupo e crie-o de novo, a partir de `StreamPosition.Start` | Comece com `FromAll.Start` |
 
 Uma regra prática: use uma assinatura persistente para **trabalho a fazer**, em que cada evento precisa ser tratado uma
 vez e vários workers podem dividir a carga. Use uma assinatura catch-up para **conhecimento a manter**, em que cada

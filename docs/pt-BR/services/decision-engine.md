@@ -86,19 +86,21 @@ programa. Os pedidos que já têm uma decisão ficam com ela, porque nada volta 
 
 ## Em que ele difere do Credit Check {#how-it-differs-from-credit-check}
 
-Os dois programas foram feitos no mesmo molde. O `Program.cs` só difere no nome do serviço e no namespace dele. O serviço
-cria o seu grupo se não houver nenhum, assina, trata um evento de cada vez, grava o resultado e confirma. A página do
-[Credit Check](/pt-BR/services/credit-check) percorre esses passos com calma. Estas são as diferenças:
+Os dois programas foram feitos no mesmo molde. O `Program.cs` só difere no nome do serviço e no namespace dele. Os dois
+serviços passam um método ao `ConsumeAsync`, do projeto compartilhado. Ele cria o grupo se não houver nenhum, assina,
+entrega um evento de cada vez e o confirma. A página do [Credit Check](/pt-BR/services/credit-check) percorre esses passos
+com calma. Estas são as diferenças:
 
 | | Credit Check | Decision Engine |
 |---|---|---|
 | Lê | `$et-LoanRequested` | `$et-CreditChecked` |
 | Grupo de assinatura | `credit-check` | `decision-engine` |
+| Método que passa ao `ConsumeAsync` | `CheckCreditScore` | `DecideOnCreditScore` |
 | Grava | Sempre `CreditChecked` | Um de três eventos |
 | Mesma entrada de novo | Um novo score aleatório | A mesma resposta |
 | Escreve uma linha de log por resultado | Sim | Não, só em caso de erro |
 
-A quarta linha merece um segundo olhar. É mais fácil conviver com um programa que dá a mesma resposta para a mesma
+A quinta linha merece um segundo olhar. É mais fácil conviver com um programa que dá a mesma resposta para a mesma
 entrada. Se o Decision Engine tratar um score duas vezes, a segunda resposta não contradiz a primeira. O Credit Check não
 tem essa sorte, porque sorteia um número novo a cada vez.
 
@@ -114,9 +116,9 @@ await _kurrentDBClient.AppendToStreamAsync(
     StreamState.StreamRevision(resolvedEvent.Event.EventNumber),
     [decisionEvent.Serialize()],
     cancellationToken: cancellationToken);
-
-await subscription.Ack(resolvedEvent);
 ```
+
+Este é o fim do `DecideOnCreditScore`. Quando ele termina, o `ConsumeAsync` confirma o evento.
 
 O score costuma ser o segundo evento do stream do pedido, então a revisão dele é 1. A gravação diz "acrescente isto só se
 o último evento ainda for o número 1". Se algo mais foi acrescentado desde então, o KurrentDB recusa, e o pedido não tem
@@ -133,21 +135,21 @@ nem fica sabendo da resposta. O `LoanApproved` ou `LoanDenied` do analista vem d
 ## O que acontece nos casos extremos {#what-happens-at-the-edges}
 
 **O evento não pode ser lido, ou a gravação falha.** O evento é estacionado, exatamente como no Credit Check. O log diz
-`Failed to decide for '{EventId}'.` com a exceção. O pedido fica em **Credit checked**, e a página o conta como em
+`Failed to handle event 1 in 'loanRequest-…'; parking it.` com a exceção. O pedido fica em **Credit checked**, e a página o conta como em
 andamento. [Eventos estacionados](/pt-BR/operations/parked-events) mostra como encontrá-lo e entregá-lo de novo.
 
 **O mesmo score é entregue duas vezes.** Isso acontece quando o programa para entre a gravação e o ack. A segunda gravação
-é recusada, porque o stream já tem a decisão. O evento é então estacionado, embora não haja nada de errado com o pedido.
-Reenviá-lo não muda nada: ele é recusado e estacionado de novo. Você pode deixá-lo ali.
+é recusada, porque o stream já tem a decisão. O worker escreve `Event 1 in 'loanRequest-…' was already handled.` no log,
+confirma o evento e segue em frente. O pedido está bem, e ninguém precisa fazer nada.
 
-**O grupo é novo e o stream não.** Como o Credit Check, o Decision Engine cria o seu grupo no fim de `$et-CreditChecked`.
-Num banco de dados vazio, o Credit Check leva um momento para gravar o primeiro score, então o grupo costuma existir a
-tempo. Nada no código garante isso.
+**O grupo é novo e o stream não.** Como o Credit Check, o Decision Engine faz um grupo novo começar no primeiro evento do
+seu stream, `$et-CreditChecked`. Os scores guardados antes de o programa rodar pela primeira vez também recebem a sua
+decisão.
 
-**A assinatura cai.** O programa registra um erro no log e continua rodando sem receber nada. Os scores se acumulam em
-`$et-CreditChecked`, e os pedidos param em **Credit checked**. O grupo mantém a posição dele no KurrentDB, então, depois
-de um reinício, o programa trata o que perdeu. Se o próprio KurrentDB foi reiniciado, alguns eventos podem ser pulados ou
-entregues duas vezes. [O que acontece quando uma parte falha](/pt-BR/operations/failures) explica quando.
+**A assinatura cai.** O programa registra um erro no log e assina de novo a cada dois segundos, até dar certo. Enquanto
+isso, os scores se acumulam em `$et-CreditChecked`, e os pedidos param em **Credit checked**. O grupo mantém a posição
+dele no KurrentDB, então o programa depois trata o que perdeu. Se o próprio KurrentDB foi reiniciado, alguns eventos podem
+ser entregues duas vezes. [O que acontece quando uma parte falha](/pt-BR/operations/failures) explica quando.
 
 **Dois eventos chegam juntos.** O segundo espera a pausa de dois segundos do primeiro. A pausa existe para o exemplo ser
 fácil de acompanhar, como no Credit Check.

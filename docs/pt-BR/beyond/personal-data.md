@@ -28,21 +28,21 @@ Todas as pessoas do exemplo são inventadas. Com pessoas de verdade, a lista ser
 | `LoanApproved`, `LoanDenied` | O nome do analista e o motivo, que é texto livre |
 | Memória da aplicação web | Nome, documento de identidade, cidade, estado, score, motivo, nome do analista |
 | Cada navegador aberto | O mesmo, de **todos** os pedidos |
-| Logs | O evento `LoanRequested` inteiro, do Automated Applicants |
+| Logs | Normalmente só ids e scores, mas uma mensagem de erro pode ter mais |
 | Mensagens de erro em [eventos estacionados](/pt-BR/operations/parked-events) | Normalmente nada, mas depende do erro |
 
-A linha de log passa despercebida com facilidade:
+É fácil esquecer os logs numa lista dessas. O Automated Applicants escreve só o id de um pedido:
 
 ```csharp
-_logger.LogInformation("Appending event {EventId} to stream. {@LoanRequested}",
-    eventToAppend.Id, eventToAppend);
+_logger.LogInformation("Appending event {EventId} to stream.", eventToAppend.Id);
 ```
 
 [Código](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.AutomatedApplicants/AutomatedLoanRequests.cs)
 
-O evento é um [record](https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/record), e o .NET
-escreve um record como texto com todos os campos. Uma linha dessas é copiada para onde quer que os logs vão, e logs
-costumam ser lidos por muito mais gente do que o banco de dados.
+Passar o evento inteiro seria tão curto quanto isso, e poria o nome, o endereço e o documento de identidade no log. O
+evento é um [record](https://learn.microsoft.com/dotnet/csharp/language-reference/builtin-types/record), e o .NET escreve
+um record como texto com todos os campos. Uma linha dessas é copiada para onde quer que os logs vão, e logs costumam ser
+lidos por muito mais gente do que o banco de dados.
 
 A cópia em `CreditChecked` também não tem utilidade. Nem o Decision Engine nem a aplicação web leem `NationalId` desse
 evento. Um campo que ninguém lê é o mais barato de deixar de fora.
@@ -114,7 +114,9 @@ Os streams `$et-LoanRequested` e `$et-CreditChecked`, que os workers leem, cont�
 original é apagado, o link fica e não aponta para nada. Ele não guarda dados pessoais, só o nome do stream e um número.
 
 Se um link desses chega a um worker, por exemplo porque um evento antigo é entregue de novo, não há evento para ler. O
-`Deserialize` do worker falha e devolve `null`, e o worker o estaciona. É inofensivo, mas parece um erro.
+`Deserialize` lança uma exceção, e o worker estaciona o link como qualquer outro evento que ele não consegue ler. A linha
+de log então traz o nome do link, por exemplo `Failed to handle event 5 in '$et-LoanRequested'; parking it.` Você pode
+deixá-lo estacionado. Um replay só o estacionaria de novo.
 
 O KurrentDB também pode encurtar um stream em vez de apagá-lo. A configuração `$tb` (truncate before) esconde todos os
 eventos antes de um número, e `$maxAge` esconde eventos depois de um tempo. Eventos do meio de um stream não podem ser
@@ -136,10 +138,9 @@ web o trataria como qualquer outro evento e removeria o nome da sua lista. Ele c
 ## O que este projeto acrescentaria primeiro {#what-this-project-would-add-first}
 
 1. Remover `NationalId` de `CreditChecked`. Nada o lê.
-2. Registrar no log o id de um pedido, não o pedido inteiro.
-3. Enviar o documento de identidade ao navegador só quando alguém abre um pedido, e só para quem pode vê-lo. Isso precisa
+2. Enviar o documento de identidade ao navegador só quando alguém abre um pedido, e só para quem pode vê-lo. Isso precisa
    antes do [login](/pt-BR/beyond/security).
-4. Mover nome, endereço e documento de identidade para uma tabela própria, com a data em que cada linha pode sair.
+3. Mover nome, endereço e documento de identidade para uma tabela própria, com a data em que cada linha pode sair.
 
 ## Saiba mais {#learn-more}
 

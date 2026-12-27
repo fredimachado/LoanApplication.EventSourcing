@@ -73,7 +73,7 @@ flowchart TB
   D -- "não" --> R3["404"]
   D -- "sim" --> E{"Ainda precisa de análise?"}
   E -- "não" --> R4["409"]
-  E -- "sim" --> F{"Nome e motivo informados?"}
+  E -- "sim" --> F{"Nome, motivo e<br/>decisão válidos?"}
   F -- "não" --> R2
   F -- "sim" --> G{"O KurrentDB aceita<br/>a escrita?"}
   G -- "não, o stream já avançou" --> R4
@@ -107,7 +107,11 @@ Algumas respostas são dadas antes que o código do exemplo rode:
 - Um JSON quebrado, ou uma decisão como `"Maybe"`, não pode virar um `DecisionRequest`. O ASP.NET Core responde 400.
 - Se o KurrentDB não puder ser alcançado durante uma escrita, ninguém captura a exceção, e a resposta é um 500.
 
-Essas respostas não trazem o texto em `error` que as do próprio exemplo trazem. A página está pronta para isso: ela mostra
+Um número é um caso especial. A configuração JSON dos enums aceita `"decision": 7`, embora nenhum resultado tenha esse
+número. Ele então passa pelo ASP.NET Core e chega a `ManualDecision.Decide`, que o confere depois do nome e do motivo. A
+resposta é o 400 do próprio exemplo, "Choose Approve or Deny."
+
+As respostas do framework não trazem o texto em `error` que as do próprio exemplo trazem. A página está pronta para isso: ela mostra
 "This application was not found." para um 404 e "The server answered ..." com o número para o resto.
 :::
 

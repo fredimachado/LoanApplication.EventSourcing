@@ -99,47 +99,44 @@ A API HTTP da aplicação web e as mensagens ao vivo usam nomes, porque `Program
 montá-la:
 
 ```csharp
-try
+// Throws when the event cannot be read, so the caller decides whether to park or skip it.
+public static T Deserialize<T>(this ResolvedEvent resolvedEvent) where T : class
 {
     var eventClrTypeName = JsonDocument.Parse(resolvedEvent.Event.Metadata)
         .RootElement
         .GetProperty("EventClrTypeName")
         .GetString();
 
-    return JsonSerializer.Deserialize(
+    return (T)JsonSerializer.Deserialize(
         Encoding.UTF8.GetString(resolvedEvent.Event.Data.Span),
-        Type.GetType(eventClrTypeName!)!) as T;
+        Type.GetType(eventClrTypeName!, throwOnError: true)!)!;
 }
-catch (Exception exception)
-{
-    Console.WriteLine($"Exception: {exception.Message}");
-    // ...
-}
-
-return null;
 ```
 
-Ele nunca lança exceção. Metadados que faltam, uma classe que não existe mais, um JSON que não encaixa: tudo termina
-como `null`, e um evento de tipo diferente do que o chamador pediu também. Quem chama decide o que `null` significa:
+[Código](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.Shared/EventStoreExtensions.cs)
 
-| Serviço | Quando vem `null` |
+Muita coisa pode dar errado aqui: metadados que faltam, uma classe que não existe mais, um JSON que não encaixa ou um
+evento de tipo diferente do que o chamador pediu. Cada um desses casos lança uma exceção que diz qual é o problema. O
+método não a captura, porque a resposta certa depende de quem está pedindo:
+
+| Serviço | Quando um evento não pode ser lido |
 |---|---|
 | Credit Check, Decision Engine | Registra um erro no log e [estaciona](/pt-BR/concepts/delivery) o evento, que fica separado para uma pessoa olhar |
-| Underwriting | Registra um aviso no log e pula o evento. A visão do pedido fica como estava |
+| Underwriting | Registra um erro no log e pula o evento. A visão do pedido fica como estava |
 
 As duas respostas combinam com os dois trabalhos. Um worker que pulasse um evento deixaria um pedido sem score, e
 ninguém saberia. A aplicação web só mostra dados, e um evento estranho não deve esconder todos os outros.
 
-O motivo da falha vai para o console com `Console.WriteLine`, não para o logger. Você o encontra na saída do console do
-programa, mas não entre os [logs estruturados](/pt-BR/concepts/observability).
+Nos dois casos, a exceção vai para o [log](/pt-BR/concepts/observability) com o número do evento e o seu stream, então
+você vê qual evento foi e por que ele falhou.
 
 ## A que o nome da classe amarra você {#what-the-class-name-ties-you-to}
 
 `EventClrTypeName` é fácil de usar. Qualquer evento pode ser lido com uma linha, e ninguém precisa manter uma lista de
 tipos de evento. O preço é que um nome do seu código agora está escrito em cada evento guardado, para sempre:
 
-- **Renomeie ou mova a classe** e `Type.GetType` não encontra nada. Todo evento guardado com o nome antigo volta como
-  `null`. O mesmo vale para renomear o namespace ou o projeto.
+- **Renomeie ou mova a classe** e `Type.GetType` não encontra nada. Ler qualquer evento guardado com o nome antigo
+  termina então numa exceção. O mesmo vale para renomear o namespace ou o projeto.
 - **Outras linguagens não conseguem usá-lo.** Um serviço em Python poderia ler o tipo `LoanRequested`, mas não o nome
   .NET.
 - **Quem lê confia nos dados.** Quem puder escrever no KurrentDB escolhe qual tipo .NET o leitor procura e monta.

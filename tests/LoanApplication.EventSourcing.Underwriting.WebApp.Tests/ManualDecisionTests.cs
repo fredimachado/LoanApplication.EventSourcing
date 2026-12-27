@@ -51,6 +51,14 @@ public class ManualDecisionTests
     }
 
     [Fact]
+    public void Decide_unknown_outcome_is_invalid()
+    {
+        var result = ManualDecision.Decide(Pending, (DecisionOutcome)7, "Jane", "Documents verified", Now);
+
+        Assert.IsType<ManualDecisionResult.Invalid>(result);
+    }
+
+    [Fact]
     public void Decide_missing_application_is_not_found()
     {
         var result = ManualDecision.Decide(null, DecisionOutcome.Approve, "Jane", "Documents verified", Now);

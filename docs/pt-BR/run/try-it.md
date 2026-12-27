@@ -27,9 +27,8 @@ Prince, pedindo $10,000, $15,000, $20,000 e $25,000. Quando você olhar, a maior
   encaminhados para análise manual.
 - O pedido que mudou por último é sempre o primeiro.
 
-Se Alice Spencer ficar em **Submitted**, você encontrou uma condição de corrida que pode acontecer na primeiríssima vez.
-[Rode com o Aspire](/pt-BR/run/aspire#what-starts-and-in-what-order) explica. Os próximos passos funcionam do mesmo
-jeito.
+Um pedido que ainda diz **Submitted** está esperando a vez. Dê a ele alguns segundos. Não importa qual dos programas subiu
+primeiro, como [Rode com o Aspire](/pt-BR/run/aspire#what-starts-and-in-what-order) explica.
 
 ## 2. Envie um pedido {#_2-submit-an-application}
 

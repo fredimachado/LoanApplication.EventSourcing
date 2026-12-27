@@ -20,14 +20,15 @@ charging again.
 
 ```csharp
 var randomCreditScore = Random.Shared.Next(1, 10); // Credit score between 1 and 9
-var creditChecked = new CreditChecked(@event!.Id, randomCreditScore,
+var creditChecked = new CreditChecked(@event.Id, randomCreditScore,
     @event.Customer.NationalId, DateTimeOffset.UtcNow);
 ```
 
 [Source](https://github.com/fredimachado/LoanApplication.EventSourcing/blob/main/src/LoanApplication.EventSourcing.CreditCheck/CreditCheckService.cs)
 
-After that, the service appends the result and confirms the event to KurrentDB. If any of this throws an error, it
-[parks](/operations/parked-events) the event at once, which means it sets it aside for a person to look at.
+After that, the service appends the result, and the loop around it confirms the event to KurrentDB. If the scoring or the
+append throws an error, the loop [parks](/operations/parked-events) the event at once, which means it sets it aside for a
+person to look at. There is one exception. A version conflict counts as "already handled", and the event is confirmed.
 
 Replace the first line with a web call and four assumptions break:
 
@@ -122,7 +123,8 @@ instead of an application that stays on **Submitted**.
 
 The next step then has to expect the version after `CreditCheckRequested`, not the one after `LoanRequested`. The code
 that takes the expected version from the delivered event changes with it. And when KurrentDB delivers `LoanRequested` a
-second time, the worker has to go on from its own note instead of failing on it.
+second time, the worker has to go on from its own note. Today's loop would take the version conflict for "already
+handled" and confirm the event, although nobody has a score yet.
 
 ## When the bureau is down for an hour
 

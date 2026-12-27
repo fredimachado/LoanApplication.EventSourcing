@@ -52,8 +52,9 @@ be asked after the Decision Engine has referred the application. By then both wo
 event cannot get in their way.
 
 An event that may come at **any** time, such as a note from the applicant, would be different. Stored between
-`LoanRequested` and `CreditChecked`, it would make Credit Check's append fail, and the application would stay without a
-score. [Versions and conflicts](/concepts/concurrency) shows what the workers would need then.
+`LoanRequested` and `CreditChecked`, it would make KurrentDB refuse Credit Check's append. The worker takes a refusal for
+"already handled", confirms the event and goes on. The application would stay without a score, with only an information
+line in the log. [Versions and conflicts](/concepts/concurrency) shows what the workers would need then.
 :::
 
 ## 1. The test
@@ -372,7 +373,7 @@ Both hops are lines that the drawing already has, so the 2D and 3D views need no
 
 ## 8. Try it
 
-1. Run `dotnet test`. There should be 16 tests now, and all should pass.
+1. Run `dotnet test`. There should be 20 tests now, and all should pass.
 2. [Start the sample](/run/aspire), and reload browser tabs that were open before. An old page does not know the new
    status.
 3. Open an application under **Needs review**, type a question and click **Ask for information**. The badge should change
@@ -385,8 +386,8 @@ Then update [Events and streams](/reference/events) and [HTTP API and hub](/refe
 
 ::: details Deeper: the same change on a running system
 On your machine you stop everything and start the new version. With two copies of the web app on a server, an old and a
-new one run side by side for a moment. The old one cannot find the class of the new event and skips it, with a warning
-in the log. From then on it answers 409 to every decision about that application.
+new one run side by side for a moment. The old one cannot find the class of the new event and skips it, with an error in
+the log. From then on it answers 409 to every decision about that application.
 
 So release the reading part first (steps 1 to 3 and the status in the page), and the button afterwards.
 [Changing events](/beyond/changing-events) has the general rule.
