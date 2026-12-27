@@ -15,12 +15,12 @@ services:
       timeout: 5s
       start_period: 30s
       retries: 6
-    networks: [berthy]
+    networks: [kedgr]
 
 volumes:
   eventstore-data:
 
 networks:
-  berthy:
+  kedgr:
     external: true
-    name: ${BERTHY_NETWORK:?BERTHY_NETWORK must be set}
+    name: ${KEDGR_NETWORK:?KEDGR_NETWORK must be set}

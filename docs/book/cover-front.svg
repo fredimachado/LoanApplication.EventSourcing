@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1086 1448">
+  <!-- One application form. Each line is a row written on it, and ends at one of the three outcomes. -->
+<ellipse cx="455" cy="1338" rx="400" ry="52" fill="#064c4a"/>
+<g transform="rotate(-5 450 1000)">
+<path d="M150 700h210l44 52h330a22 22 0 0 1 22 22v540a22 22 0 0 1-22 22H150a22 22 0 0 1-22-22V722a22 22 0 0 1 22-22z" fill="#f8cf85" stroke="#222019" stroke-width="10" stroke-linejoin="round"/>
+</g>
+<path d="M212 640h372l118 118v536a18 18 0 0 1-18 18H212a18 18 0 0 1-18-18V658a18 18 0 0 1 18-18z" fill="#fff8e8" stroke="#222019" stroke-width="10" stroke-linejoin="round"/>
+<path d="M584 640v100a18 18 0 0 0 18 18h100z" fill="#efa609" stroke="#222019" stroke-width="10" stroke-linejoin="round"/>
+<path d="M0 770H60a90 90 0 0 1 90 90v0a60 60 0 0 0 60 60H770a60 60 0 0 0 60-60V760a60 60 0 0 1 60-60H1086" fill="none" stroke="#ef380a" stroke-width="26" stroke-linejoin="round"/>
+<path d="M0 820H40a90 90 0 0 1 90 90v70a60 60 0 0 0 60 60H1086" fill="none" stroke="#efa609" stroke-width="26" stroke-linejoin="round"/>
+<path d="M0 870H20a80 80 0 0 1 80 80v130a80 80 0 0 0 80 80H750a70 70 0 0 1 70 70v80a50 50 0 0 0 50 50H1086" fill="none" stroke="#064c4a" stroke-width="26" stroke-linejoin="round"/>
+<circle cx="300" cy="920" r="24" fill="#ffedcc" stroke="#222019" stroke-width="10"/>
+<circle cx="520" cy="920" r="24" fill="#ffedcc" stroke="#222019" stroke-width="10"/>
+<circle cx="300" cy="1040" r="24" fill="#ffedcc" stroke="#222019" stroke-width="10"/>
+<circle cx="420" cy="1160" r="24" fill="#ffedcc" stroke="#222019" stroke-width="10"/>
+<circle cx="410" cy="920" r="14" fill="#222019"/>
+<circle cx="520" cy="1040" r="14" fill="#222019"/>
+<circle cx="300" cy="1160" r="14" fill="#222019"/>
+<circle cx="560" cy="1160" r="14" fill="#222019"/>
+<circle cx="830" cy="800" r="14" fill="#222019"/>
+<path d="M262 716h200M262 760h130" stroke="#222019" stroke-width="16" stroke-linecap="round"/>
+<path d="M262 1256c30-46 52-44 48-8s22 34 44-6 30-12 26 8 26 14 50-6" fill="none" stroke="#222019" stroke-width="8" stroke-linecap="round"/>
+<circle cx="950" cy="700" r="74" fill="#ef380a" stroke="#222019" stroke-width="10"/>
+<path d="M922 672l56 56M978 672l-56 56" stroke="#fff8e8" stroke-width="20" stroke-linecap="round"/>
+<circle cx="930" cy="1040" r="74" fill="#efa609" stroke="#222019" stroke-width="10"/>
+<circle cx="930" cy="1018" r="22" fill="#222019"/><path d="M886 1086c4-60 84-60 88 0z" fill="#222019"/>
+<circle cx="950" cy="1360" r="74" fill="#064c4a" stroke="#222019" stroke-width="10"/>
+<path d="M914 1362l26 28 50-56" fill="none" stroke="#fff8e8" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

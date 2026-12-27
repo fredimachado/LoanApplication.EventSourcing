@@ -1,0 +1,132 @@
+import type { Locale } from './types'
+
+export default {
+  label: 'Português (Brasil)',
+  flag: '/flags/br.svg',
+  lang: 'pt-BR',
+  description: 'Aprenda event sourcing em .NET acompanhando pedidos de empréstimo pelo KurrentDB.',
+
+  groups: {
+    start: 'Comece aqui',
+    run: 'Rode o exemplo',
+    concepts: 'Conceitos',
+    services: 'Os serviços',
+    operations: 'Quando algo dá errado',
+    beyond: 'Além deste exemplo',
+    reference: 'Referência',
+    contributing: 'Como contribuir',
+  },
+
+  pages: {
+    '/guide/what-is-it': 'O que é este exemplo?',
+    '/guide/big-picture': 'A visão geral',
+    '/guide/follow-an-application': 'Acompanhe um pedido',
+    '/guide/key-ideas': 'As ideias em palavras simples',
+
+    '/run/prerequisites': 'O que instalar',
+    '/run/aspire': 'Rode com o Aspire',
+    '/run/try-it': 'Experimente',
+    '/run/look-inside': 'Olhe por dentro',
+    '/run/break-it': 'Quebre você mesmo',
+    '/run/kedgr': 'Faça o deploy num servidor',
+
+    '/concepts/event-sourcing': 'Event sourcing',
+    '/concepts/streams': 'Streams e a ordem dos eventos',
+    '/concepts/storing-events': 'Como um evento é guardado',
+    '/concepts/event-driven-services': 'Serviços que reagem a eventos',
+    '/concepts/persistent-subscriptions': 'Assinaturas persistentes',
+    '/concepts/catch-up-subscriptions': 'Assinaturas catch-up',
+    '/concepts/read-models': 'Modelos de leitura e projeções',
+    '/concepts/concurrency': 'Versões e conflitos',
+    '/concepts/delivery': 'Duplicatas, novas tentativas e estacionamento',
+    '/concepts/consistency': 'Consistência eventual',
+    '/concepts/business-rules': 'Regras como funções simples',
+    '/concepts/http-apis': 'APIs HTTP',
+    '/concepts/real-time': 'Atualizações ao vivo',
+    '/concepts/observability': 'Observabilidade',
+
+    '/services/automated-applicants': 'Automated Applicants',
+    '/services/credit-check': 'Credit Check',
+    '/services/decision-engine': 'Decision Engine',
+    '/services/underwriting/': 'Aplicação web Underwriting',
+    '/services/underwriting/read-model': 'A lista por trás da página',
+    '/services/underwriting/manual-decision': 'Decisões manuais',
+    '/services/underwriting/applications-page': 'A página Applications',
+    '/services/underwriting/flow-page': 'A página How it works',
+    '/services/apphost': 'AppHost e service defaults',
+
+    '/operations/failures': 'O que acontece quando uma parte falha',
+    '/operations/parked-events': 'Eventos estacionados',
+    '/operations/reset': 'Apague os dados',
+    '/operations/troubleshooting': 'Solução de problemas',
+
+    '/beyond/changing-events': 'Mudar eventos',
+    '/beyond/real-credit-checks': 'Chamar um birô de crédito de verdade',
+    '/beyond/scaling': 'Mais carga',
+    '/beyond/deadlines': 'Pedidos que ninguém decide',
+    '/beyond/message-brokers': 'Quando usar um message broker',
+    '/beyond/monitoring': 'O que vigiar em produção',
+    '/beyond/backup': 'Backups e alta disponibilidade',
+    '/beyond/security': 'Segurança num sistema de verdade',
+    '/beyond/personal-data': 'Dados pessoais num log de eventos',
+
+    '/reference/events': 'Eventos e streams',
+    '/reference/http-api': 'API HTTP e hub',
+    '/reference/configuration': 'Configuração',
+    '/reference/ports': 'Portas e URLs',
+    '/reference/project-map': 'Mapa do projeto',
+    '/reference/tech-stack': 'Stack de tecnologia',
+    '/reference/glossary': 'Glossário',
+
+    '/contributing/checks': 'Rode as verificações',
+    '/contributing/add-an-event': 'Acrescente um evento novo',
+    '/contributing/docs': 'Edite este site',
+    '/contributing/translations': 'Traduza este site',
+  },
+
+  theme: {
+    outline: { level: [2, 3], label: 'Nesta página' },
+    footer: { message: 'O Loan Application é um código de exemplo para aprender. As pessoas são fictícias e os scores de crédito são sorteados.' },
+    docFooter: { prev: 'Página anterior', next: 'Próxima página' },
+    lastUpdated: { text: 'Atualizado em' },
+    langMenuLabel: 'Mudar idioma',
+    returnToTopLabel: 'Voltar ao topo',
+    sidebarMenuLabel: 'Menu',
+    darkModeSwitchLabel: 'Aparência',
+    lightModeSwitchTitle: 'Mudar para o tema claro',
+    darkModeSwitchTitle: 'Mudar para o tema escuro',
+    skipToContentLabel: 'Pular para o conteúdo',
+    notFound: {
+      title: 'PÁGINA NÃO ENCONTRADA',
+      quote: 'Este pedido não está em nenhum stream.',
+      linkLabel: 'ir para a página inicial',
+      linkText: 'Voltar ao início',
+    },
+  },
+
+  editLinkText: 'Sugira uma mudança nesta página',
+
+  search: {
+    button: { buttonText: 'Pesquisar', buttonAriaLabel: 'Pesquisar' },
+    modal: {
+      displayDetails: 'Mostrar lista detalhada',
+      resetButtonTitle: 'Limpar a pesquisa',
+      backButtonTitle: 'Fechar a pesquisa',
+      noResultsText: 'Nenhum resultado para',
+      footer: {
+        selectText: 'para escolher',
+        selectKeyAriaLabel: 'Enter',
+        navigateText: 'para navegar',
+        navigateUpKeyAriaLabel: 'seta para cima',
+        navigateDownKeyAriaLabel: 'seta para baixo',
+        closeText: 'para fechar',
+        closeKeyAriaLabel: 'Esc',
+      },
+    },
+  },
+
+  diagrams: {
+    dialogLabel: 'Diagrama ampliado',
+    enlargeHint: 'Clique para ver no tamanho real',
+  },
+} satisfies Locale
